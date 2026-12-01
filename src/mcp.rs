@@ -97,6 +97,7 @@ fn call(name: &str, args: &Value, src: &dyn Source) -> Value {
     let out = match name {
         "sample" => sample(args, src),
         "check_gpu_free" => check_gpu_free(args, src),
+        "gpu_memory_change" => gpu_memory_change(args, src),
         "wait_for" => wait_for(args, src),
         _ => match src.now() {
             None => Err("hwcast has no reading yet; try again in a few seconds".into()),
@@ -104,6 +105,7 @@ fn call(name: &str, args: &Value, src: &dyn Source) -> Value {
                 "get_summary" => Ok(summary(&s)),
                 "get_cpu" => Ok(cpu(&s)),
                 "get_gpus" => gpus(&s, args),
+                "get_gpu_processes" => gpu_processes(&s, args),
                 "get_memory" => Ok(memory(&s)),
                 "get_sensors" => Ok(sensors(&s)),
                 "get_processes" => Ok(processes(&s)),
@@ -172,7 +174,136 @@ fn gpu_view(g: &Value) -> Value {
         "clock_mhz": g["clock_mhz"],
         "fan_pct": g["fan_pct"],
         "fan_rpm": g["fan_rpm"],
+        "encoder_pct": g["enc"],
+        "decoder_pct": g["dec"],
+        "pcie": g["pcie_gen"].as_u64().zip(g["pcie_width"].as_u64()).map(|(gen, width)| format!("gen{gen} x{width}")),
+        "clocks_held_by": g["throttle"],
     })
+}
+
+/// One GPU process as the tools show it.
+fn proc_view(p: &Value) -> Value {
+    let m = &p["model"];
+    let model = if m.is_object() {
+        json!({
+            "name": m["name"],
+            "loaded": if m["confirmed"].as_bool() == Some(true) { "confirmed (file is mapped into the process)" } else { "not proven loaded" },
+            "found_by": m["how"],
+            "kind": m["kind"], "arch": m["arch"], "quant": m["quant"],
+            "layers": m["layers"], "gpu_layers": m["gpu_layers"], "context": m["ctx"],
+            "file_gb": r(f(&m["file_gb"]), 2),
+            "est_weights_gb": r(f(&m["weights_gb"]), 2),
+            "est_kv_cache_gb": r(f(&m["kv_gb"]), 2),
+            "spread_over_gpus": m["gpus"],
+            "vram_on_all_gpus_gb": r(f(&m["total_vram_gb"]), 2),
+        })
+    } else {
+        Value::Null
+    };
+    json!({
+        "pid": p["pid"],
+        "name": p["name"],
+        "kind": p["kind"],
+        "vram_gb": r(f(&p["vram_gb"]), 2),
+        "in_system_ram_gb": r(f(&p["shared_gb"]), 2),
+        "paged_est_gb": r(f(&p["paged_gb"]), 2),
+        "load_pct": p["util"],
+        "engines": p["engines"],
+        "runtimes": p["tags"],
+        "model": model,
+        "server": p["server"],
+    })
+}
+
+fn gpu_processes(s: &Value, args: &Value) -> Result<Value, String> {
+    let all = s["gpus"].as_array().cloned().unwrap_or_default();
+    if all.is_empty() {
+        return Ok(json!({"gpus": [], "note": "no supported GPU found (NVIDIA, or AMD Radeon RX 5000 or newer)"}));
+    }
+    let top = args["top"].as_u64().unwrap_or(8).clamp(1, 32) as usize;
+    let want = args["index"].as_u64();
+    if let Some(i) = want {
+        if !all.iter().any(|g| g["index"].as_u64() == Some(i)) {
+            return Err(format!("no GPU with index {i}; this PC has {}", all.len()));
+        }
+    }
+    let list: Vec<Value> = all
+        .iter()
+        .filter(|g| want.map_or(true, |i| g["index"].as_u64() == Some(i)))
+        .map(|g| {
+            let (used, total, held) = (f(&g["vram_used_gb"]), f(&g["vram_total_gb"]), f(&g["procs_vram_gb"]));
+            let procs = g["procs"].as_array().cloned().unwrap_or_default();
+            json!({
+                "index": g["index"],
+                "name": g["name"],
+                "vram_used_gb": r(used, 2),
+                "vram_free_gb": r(total.zip(used).map(|(t, u)| t - u), 2),
+                "vram_total_gb": r(total, 2),
+                "held_by_processes_gb": r(held, 2),
+                "unaccounted_gb": r(used.zip(held).map(|(u, h)| (u - h).max(0.0)), 2),
+                "in_system_ram_gb": r(f(&g["procs_shared_gb"]), 2),
+                "by_kind_gb": g["proc_kinds"],
+                "processes": procs.iter().take(top).map(proc_view).collect::<Vec<_>>(),
+                "more_processes": procs.len().saturating_sub(top),
+                "note": g["procs_note"],
+            })
+        })
+        .collect();
+    Ok(json!({
+        "gpus": list,
+        "live_model_stats": if s["live"]["on"].as_bool() == Some(true) { "on" } else { "off (turn on in the dashboard to get requests, speed and context fill from model servers)" },
+        "reading": "vram_gb is measured per process by Windows. Model sizes marked est_ are estimates from the model file. paged_est_gb is committed memory that is neither on the card nor in system RAM.",
+    }))
+}
+
+/// Watch GPU memory for a while and report which processes grew or shrank.
+fn gpu_memory_change(args: &Value, src: &dyn Source) -> Result<Value, String> {
+    let before = src.now().ok_or("hwcast has no reading yet; try again in a few seconds")?;
+    let t = secs(args, "seconds", 10.0, 1.0, 120.0);
+    let floor = args["min_change_gb"].as_f64().unwrap_or(0.05).max(0.0);
+    let mut after = before.clone();
+    src.watch(t, &mut |s| {
+        after = s.clone();
+        true
+    });
+    let rows = |s: &Value, i: &Value| -> Vec<(u64, String, f64)> {
+        s["gpus"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|g| &g["index"] == i)
+            .flat_map(|g| g["procs"].as_array().cloned().unwrap_or_default())
+            .map(|p| (p["pid"].as_u64().unwrap_or(0), p["name"].as_str().unwrap_or("?").to_string(), f(&p["vram_gb"]).unwrap_or(0.0)))
+            .collect()
+    };
+    let mut out = Vec::new();
+    for g in after["gpus"].as_array().into_iter().flatten() {
+        let (a, b) = (rows(&before, &g["index"]), rows(&after, &g["index"]));
+        let mut changes = Vec::new();
+        for (pid, name, now) in &b {
+            let was = a.iter().find(|x| x.0 == *pid && x.1 == *name).map(|x| x.2);
+            let d = now - was.unwrap_or(0.0);
+            if d.abs() >= floor {
+                changes.push((d, json!({"pid": pid, "name": name, "change_gb": r(Some(d), 2), "now_gb": r(Some(*now), 2), "started": was.is_none()})));
+            }
+        }
+        for (pid, name, was) in &a {
+            if *was >= floor && !b.iter().any(|x| x.0 == *pid && x.1 == *name) {
+                changes.push((-was, json!({"pid": pid, "name": name, "change_gb": r(Some(-was), 2), "now_gb": 0.0, "gone": true})));
+            }
+        }
+        changes.sort_by(|x, y| y.0.abs().total_cmp(&x.0.abs()));
+        let used = |s: &Value| s["gpus"].as_array().into_iter().flatten().find(|x| x["index"] == g["index"]).and_then(|x| f(&x["vram_used_gb"]));
+        out.push(json!({
+            "index": g["index"],
+            "name": g["name"],
+            "vram_used_before_gb": r(used(&before), 2),
+            "vram_used_after_gb": r(used(&after), 2),
+            "change_gb": r(used(&after).zip(used(&before)).map(|(x, y)| x - y), 2),
+            "processes": changes.into_iter().take(12).map(|c| c.1).collect::<Vec<_>>(),
+        }));
+    }
+    Ok(json!({"watched_seconds": t, "min_change_gb": floor, "gpus": out, "note": "Only the biggest GPU processes are tracked; a small one that is not listed shows as started or gone when it crosses into the list."}))
 }
 
 fn summary(s: &Value) -> Value {
@@ -500,6 +631,12 @@ fn check_gpu_free(args: &Value, src: &dyn Source) -> Result<Value, String> {
             "min_vram_free_gb": r(vram.n.gt(&0).then_some(vram.min), 2),
             "temp_c": r(temp.n.gt(&0).then_some(temp.last), 0),
             "busy_because": if ok { Value::Null } else { json!(reasons.join("; ")) },
+            "biggest_users": now["gpus"].as_array().into_iter().flatten().filter(|g| g["index"].as_u64() == Some(*i))
+                .flat_map(|g| g["procs"].as_array().cloned().unwrap_or_default())
+                .filter(|p| f(&p["vram_gb"]).unwrap_or(0.0) >= 0.25 || f(&p["util"]).unwrap_or(0.0) >= 5.0)
+                .take(3)
+                .map(|p| json!({"name": p["name"], "vram_gb": r(f(&p["vram_gb"]), 1), "load_pct": p["util"], "model": p["model"]["name"]}))
+                .collect::<Vec<_>>(),
         }));
     }
     Ok(json!({
@@ -671,7 +808,7 @@ mod tests {
         let r = rpc(&f, "initialize", json!({"protocolVersion": "1999-01-01"}));
         assert_eq!(r["result"]["protocolVersion"], PROTOCOLS[0]);
         let r = rpc(&f, "tools/list", json!({}));
-        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 11);
+        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 13);
         assert!(handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}), &f).is_none());
         assert_eq!(rpc(&f, "nope", json!({}))["error"]["code"], -32601);
     }
@@ -703,6 +840,36 @@ mod tests {
         assert_eq!(c["free_gpus"], json!([1]));
         assert_eq!(c["best"], 1);
         assert_eq!(c["gpus"][0]["free"], false);
+    }
+
+    fn with_procs(mut s: Value, vram: f64) -> Value {
+        s["gpus"][0]["procs"] = json!([
+            {"pid": 10, "name": "llama-server", "kind": "ai", "tags": ["CUDA"], "vram_gb": vram, "shared_gb": 0.0, "paged_gb": 0.0, "util": 40.0, "engines": [["3D", 40.0]],
+             "model": {"name": "m-Q4_K_M", "confirmed": true, "how": "mapped file", "kind": "LLM", "file_gb": 4.0, "weights_gb": 4.0, "kv_gb": 0.5}},
+            {"pid": 11, "name": "dwm", "kind": "compositor", "tags": [], "vram_gb": 0.5, "shared_gb": 0.0, "util": 1.0, "engines": []}
+        ]);
+        s["gpus"][0]["procs_vram_gb"] = json!(vram + 0.5);
+        s["gpus"][0]["proc_kinds"] = json!({"ai": vram, "compositor": 0.5});
+        s
+    }
+
+    #[test]
+    fn gpu_process_tools() {
+        let f = Fake(RefCell::new(vec![with_procs(snap(40.0, 6.0), 5.0), with_procs(snap(40.0, 9.0), 8.0)]));
+        let p = text(&rpc(&f, "tools/call", json!({"name": "get_gpu_processes", "arguments": {"index": 0, "top": 1}})));
+        assert_eq!(p["gpus"][0]["processes"][0]["name"], "llama-server");
+        assert_eq!(p["gpus"][0]["processes"][0]["model"]["est_kv_cache_gb"], 0.5);
+        assert_eq!(p["gpus"][0]["more_processes"], 1);
+        assert_eq!(p["gpus"][0]["unaccounted_gb"], 0.5);
+        let bad = rpc(&f, "tools/call", json!({"name": "get_gpu_processes", "arguments": {"index": 7}}));
+        assert_eq!(bad["result"]["isError"], true);
+        let c = text(&rpc(&f, "tools/call", json!({"name": "gpu_memory_change", "arguments": {"seconds": 1}})));
+        assert_eq!(c["gpus"][0]["change_gb"], 3.0);
+        assert_eq!(c["gpus"][0]["processes"][0]["name"], "llama-server");
+        assert_eq!(c["gpus"][0]["processes"][0]["change_gb"], 3.0);
+        assert_eq!(c["gpus"][0]["processes"].as_array().unwrap().len(), 1);
+        let free = text(&rpc(&f, "tools/call", json!({"name": "check_gpu_free", "arguments": {}})));
+        assert_eq!(free["gpus"][0]["biggest_users"][0]["model"], "m-Q4_K_M");
     }
 
     #[test]

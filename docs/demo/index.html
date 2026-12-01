@@ -90,14 +90,64 @@
   .pf-head .num { color: var(--dim); }
   .pf-pct { font-size: 15px; color: var(--muted); font-weight: 600; }
   .bar > .pfbar { background: var(--pf); }
+  .gcols, .grow { display: grid; grid-template-columns: minmax(0, 1fr) 46px 66px 72px; gap: 8px; }
+  .gcols { font-size: 11px; color: var(--dim); padding: 0 6px 2px; text-align: right; margin-top: 10px; }
+  .gcols span:first-child { text-align: left; }
+  .grow { font-size: 14px; padding: 5px 6px; position: relative; border-radius: 6px; cursor: pointer; align-items: center; }
+  .grow:hover { background: #1a1f25; }
+  .grow .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; position: relative; z-index: 1; }
+  .grow .v { text-align: right; position: relative; z-index: 1; }
+  .grow .fill { position: absolute; left: 0; top: 3px; bottom: 3px; border-radius: 4px; opacity: .14; }
+  .grow .car { color: var(--dim); display: inline-block; width: 12px; font-size: 10px; }
+  .grow .sub { margin: 2px 0 0 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .grow .mn { color: var(--muted); font-size: 12px; margin-right: 6px; }
+  .kind { font-size: 10.5px; margin-right: 6px; }
+  .tag { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); margin-right: 4px; vertical-align: 1px; }
+  .more { font-size: 12px; color: var(--dim); padding: 4px 6px; cursor: pointer; }
+  .insp { background: #1a1f25; border-radius: 12px; padding: 10px 12px; margin: 4px 0 8px; font-size: 13px; color: var(--muted); -webkit-user-select: text; user-select: text; }
+  .insp .mname { color: var(--text); font-weight: 650; font-size: 14px; }
+  .insp b { color: var(--text); font-weight: 600; }
+  .ev { font-size: 10.5px; padding: 1px 6px; border-radius: 999px; margin-left: 6px; background: #17301f; color: var(--ok); }
+  .ev.weak { background: #33290f; color: var(--warn); }
+  .seg { display: flex; height: 10px; border-radius: 5px; overflow: hidden; gap: 2px; margin: 9px 0 6px; }
+  .seg div { height: 100%; }
+  .seg.kinds { background: var(--line); gap: 1px; margin-top: 4px; }
+  .segl { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; color: var(--muted); }
+  .segl b { color: var(--text); font-weight: 600; }
+  .segl i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 4px; }
+  .est { font-size: 11px; color: var(--dim); margin-top: 4px; }
+  .note { color: var(--warn); margin-top: 6px; }
+  .why { margin-top: 6px; }
+  .mblock { margin-top: 9px; }
+  .livebox { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; }
+  .livebox .off { flex: 1 1 180px; }
+  .btn { font: inherit; font-size: 12px; font-weight: 600; color: var(--text); background: #232a32; border: 1px solid #303944; border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+  .pill { font: inherit; font-size: 13px; color: var(--muted); background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px 5px 9px; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .pill .sw { width: 28px; height: 16px; border-radius: 8px; background: #303944; position: relative; transition: background .2s; flex: none; }
+  .pill .sw::after { content: ""; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: left .2s, background .2s; }
+  .pill.on { color: var(--text); border-color: #2c5a3d; }
+  .pill.on .sw { background: #1f6b3d; }
+  .pill.on .sw::after { left: 14px; background: #fff; }
+  .banner { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; background: #12241a; border: 1px solid #2c5a3d; border-radius: 12px; padding: 9px 14px; margin-bottom: 12px; font-size: 13px; color: #b9dcc6; }
+  .banner b { color: var(--text); }
+  .quiet { color: var(--dim); }
+  @media (max-width: 520px) {
+    header { flex-wrap: wrap; gap: 8px; }
+    .gcols, .grow { grid-template-columns: minmax(0, 1fr) 40px 60px 66px; gap: 6px; }
+  }
   .gpu-extra { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 </style>
 </head>
 <body>
 <header>
   <h1 id="title">hwcast</h1>
-  <div class="status"><span id="ago">connecting</span><span class="dot" id="dot"></span></div>
+  <div class="status"><button class="pill" id="liveBtn" hidden title="Ask the model servers on this PC for their requests, speed and context fill"><span class="sw"></span><span id="liveTxt">Live model stats: Off</span></button><span id="ago">connecting</span><span class="dot" id="dot"></span></div>
 </header>
+
+<div class="banner" id="liveBanner" hidden>
+  <span><b>Live model stats is on.</b> hwcast asks the model servers running on this PC for their status every 5 seconds, which is where the requests, speed and context figures come from. Nothing leaves this PC.</span>
+  <button class="btn" data-live="0">Turn off</button>
+</div>
 
 <div class="grid">
   <section class="card">
@@ -150,12 +200,16 @@
   </section>
 
   <section class="card">
-    <h2><span>Top processes</span><span>grouped by app</span></h2>
-    <div class="procs">
-      <div><h3>CPU</h3><div id="pCpu"></div></div>
-      <div><h3>Memory</h3><div id="pMem"></div></div>
-    </div>
+    <h2><span>CPU processes</span><span>grouped by app</span></h2>
+    <div id="pCpu"></div>
   </section>
+
+  <section class="card">
+    <h2><span>Memory processes</span><span>grouped by app</span></h2>
+    <div id="pMem"></div>
+  </section>
+
+  <div id="gpuProcSlot" style="display: contents"></div>
 </div>
 
 <footer>
@@ -178,8 +232,21 @@ function gpuCard(i) {
       <div class="side num" id="gpu${i}Load">--<small>%</small></div>
     </div>
     <div class="stats num"><span>Power <b id="gpu${i}Pow">--</b></span><span>VRAM <b id="gpu${i}Vram">--</b></span><span>Clock <b id="gpu${i}Clk">--</b></span><span>Fan <b id="gpu${i}Fan">--</b></span><span id="gpu${i}HotBox" hidden>Hotspot <b id="gpu${i}Hot">--</b></span><span id="gpu${i}MemTBox" hidden>VRAM temp <b id="gpu${i}MemT">--</b></span></div>
+    <div class="stats num" id="gpu${i}More"></div>
     <canvas id="cGpu${i}"></canvas>
     <div class="legend"><span><i style="background:${c}"></i>load</span><span><i style="background:#fff"></i>temp</span><span>5 min</span></div>
+  </section>`;
+}
+
+// One wide tile per GPU for its processes, below the main tiles.
+function gpuProcCard(i) {
+  return `<section class="card" id="gpu${i}ProcBox" hidden>
+    <h2><span id="gpu${i}PTitle">GPU ${i} processes</span><span id="gpu${i}PName"></span></h2>
+    <div class="seg kinds" id="gpu${i}Kinds"></div>
+    <div class="segl num" id="gpu${i}KindL"></div>
+    <div class="est" id="gpu${i}PNote" hidden></div>
+    <div class="gcols"><span>Process</span><span>Load</span><span>In RAM</span><span>VRAM</span></div>
+    <div id="gpu${i}Procs"></div>
   </section>`;
 }
 
@@ -188,6 +255,7 @@ function renderGpus(gs) {
   // Rebuild the cards only when the GPU count changes.
   if (slot.children.length !== gs.length) {
     slot.innerHTML = gs.map((_, i) => gpuCard(i)).join('');
+    $('gpuProcSlot').innerHTML = gs.map((_, i) => gpuProcCard(i)).join('');
     gpuHist.length = 0;
     gs.forEach(() => gpuHist.push({ load: [], temp: [] }));
   }
@@ -197,7 +265,7 @@ function renderGpus(gs) {
     $(`gpu${i}Name`).textContent = g.name;
     setTemp($(`gpu${i}Temp`), g.temp, 80, 87);
     $(`gpu${i}Load`).innerHTML = `${fmt(g.util)}<small>%</small>`;
-    $(`gpu${i}Pow`).textContent = g.power_w == null ? '--' : `${fmt(g.power_w)} / ${fmt(g.power_limit_w)} W`;
+    $(`gpu${i}Pow`).textContent = g.power_w == null ? '--' : g.power_limit_w == null ? `${fmt(g.power_w)} W` : `${fmt(g.power_w)} / ${fmt(g.power_limit_w)} W`;
     $(`gpu${i}Vram`).textContent = `${fmt(g.vram_used_gb, 1)} / ${fmt(g.vram_total_gb)} GB`;
     $(`gpu${i}Clk`).textContent = g.clock_mhz == null ? '--' : `${g.clock_mhz} MHz`;
     $(`gpu${i}Fan`).textContent = g.fan_pct == null ? '--' : g.fan_rpm ? `${g.fan_pct}%, ${fmt(g.fan_rpm)} rpm` : `${g.fan_pct}%`;
@@ -205,6 +273,16 @@ function renderGpus(gs) {
     $(`gpu${i}Hot`).textContent = g.hotspot == null ? '--' : `${fmt(g.hotspot)} °C`;
     $(`gpu${i}MemTBox`).hidden = g.mem_temp == null;
     $(`gpu${i}MemT`).textContent = g.mem_temp == null ? '--' : `${fmt(g.mem_temp)} °C`;
+    $(`gpu${i}More`).innerHTML = [
+      g.mem_util == null ? '' : `<span>Mem activity <b>${g.mem_util}%</b></span>`,
+      g.enc == null ? '' : `<span>Encoder <b>${g.enc}%</b></span>`,
+      g.dec == null ? '' : `<span>Decoder <b>${g.dec}%</b></span>`,
+      g.pcie_gen == null || g.pcie_width == null ? '' : `<span>PCIe <b>gen${g.pcie_gen} x${g.pcie_width}</b></span>`,
+      !g.throttle ? '' : g.throttle === 'power cap' ? '<span>Clocks held by <b>power cap</b></span>' : `<span class="warn">Throttled: <b class="warn">${esc(g.throttle)}</b></span>`,
+    ].join('');
+    $(`gpu${i}PTitle`).textContent = gs.length > 1 ? `GPU ${idx} processes` : 'GPU processes';
+    $(`gpu${i}PName`).textContent = g.name;
+    renderGpuProcs(i, g);
     const h = gpuHist[i];
     h.load.push(g.util); if (h.load.length > N) h.load.shift();
     h.temp.push(g.temp); if (h.temp.length > N) h.temp.shift();
@@ -214,6 +292,127 @@ function renderGpus(gs) {
     ]);
   });
 }
+
+let liveOn = false;
+let lastData = null;
+const openRows = {};
+const showAll = {};
+const gb = (v) => v == null ? 'n/a' : v >= 1 ? `${fmt(v, 1)} GB` : `${fmt(v * 1024)} MB`;
+const SEG = [['weights_gb', 'Weights', '#c9a0ff'], ['kv_gb', 'KV cache', '#5aa9ff'], ['other_gb', 'Compute and other', '#5b6672']];
+const KINDS = { ai: ['AI', '#c9a0ff'], app: ['App', '#5fd0e0'], vm: ['Virtual machine', '#f0c75e'], browser: ['Browser', '#5aa9ff'], compositor: ['Compositor', '#8a96a3'], system: ['System', '#5b6672'] };
+const WHY = {
+  compositor: 'Desktop Window Manager: its own back buffers and the composed image for each monitor. Task Manager can show it far larger, because an older Windows counter charges it for every app surface it can see. hwcast uses the newer counter, so this is its own share.',
+  vm: 'The worker process of a virtual machine. Everything that VM does on this card is counted here as one process.',
+};
+
+function inspector(p) {
+  const m = p.model;
+  const eng = (p.engines || []).map(e => `${e[0]} ${e[1]}%`).join(', ') || 'idle';
+  let h = '<div class="insp">';
+  h += `<div class="num">On the card <b>${gb(p.vram_gb)}</b> · in system RAM <b>${gb(p.shared_gb)}</b>${p.paged_gb == null ? '' : ` · paged (est.) <b>${gb(p.paged_gb)}</b>`} · engines <b>${esc(eng)}</b> · pid ${p.pid}</div>`;
+  if (p.paged_gb > 0.05) h += `<div class="note num">${gb(p.paged_gb)} of ${gb(p.commit_gb)} committed is neither on the card nor in system RAM. An estimate, not proof that Windows paged it out.</div>`;
+  if (WHY[p.kind]) h += `<div class="why">${WHY[p.kind]}</div>`;
+  if (!m && p.kind === 'ai') h += `<div class="est">Runtime seen: ${esc((p.tags || []).join(', ') || 'none')}. No model file identified.</div>`;
+  if (m) {
+    h += `<div class="mblock"><span class="mname">${esc(m.name)}</span><span class="ev ${m.confirmed ? '' : 'weak'}">${m.confirmed ? 'confirmed' : 'not proven loaded'}</span></div>`;
+    const layers = m.layers == null ? '' : (m.gpu_layers != null && m.gpu_layers <= m.layers) ? `${m.gpu_layers} of ${m.layers + 1} layers on GPU` : `${m.layers} layers`;
+    const facts = [m.kind, m.arch, m.quant, layers, m.file_gb ? `${gb(m.file_gb)} file` : '', `found by ${m.how}`].filter(Boolean);
+    h += `<div>${facts.map(esc).join(' · ')}${m.more ? ` · +${m.more} more model file${m.more > 1 ? 's' : ''}` : ''}</div>`;
+    if (m.weights_gb != null) {
+      const parts = SEG.filter(s => m[s[0]]);
+      const tot = parts.reduce((a, s) => a + m[s[0]], 0) || 1;
+      h += '<div class="seg">' + parts.map(s => `<div style="width:${m[s[0]] / tot * 100}%;background:${s[2]}"></div>`).join('') + '</div>';
+      h += '<div class="segl num">' + parts.map(s => `<span><i style="background:${s[2]}"></i>${s[1]} <b>${gb(m[s[0]])}</b></span>`).join('') + '</div>';
+      h += `<div class="est">Estimates from the model file${m.kv_gb != null && m.ctx ? ` and a ${Number(m.ctx).toLocaleString()} token context` : ''}; only the totals above are measured.${m.gpus > 1 ? ` This process is spread over ${m.gpus} GPUs and holds ${gb(m.total_vram_gb)} in all, so the split is for the whole model.` : ''}</div>`;
+    } else if (m.kind === 'LLM' || m.kind === 'Embedding') {
+      h += '<div class="est">No size split: the model file is larger than what this process holds on the GPU, so only part of it is here.</div>';
+    }
+  }
+  if (p.kind === 'ai') {
+    const s = p.server;
+    h += '<div class="livebox num">';
+    if (!liveOn) h += '<span class="off">Live stats are off. Turn them on to ask this process for its requests, speed and context fill.</span><button class="btn" data-live="1">Turn on</button>';
+    else if (!s) h += '<span class="quiet">Live stats are on, but this process has no model server that answers (or it has not been asked yet).</span>';
+    else if (s.locked) h += '<span>The server asks for an API key, so hwcast leaves it alone.</span>';
+    else if (s.models) h += s.models.length ? s.models.map(o => `<span>${esc(o.name)} <b>${o.vram_gb == null ? '' : gb(o.vram_gb) + ' on GPU'}</b>${o.ctx ? ` · context <b>${Number(o.ctx).toLocaleString()}</b>` : ''}</span>`).join('') + `<span class="est" style="margin:0">reported by ${esc(s.via)}</span>` : '<span class="quiet">Ollama reports no loaded model.</span>';
+    else if (s.sleeping) h += '<span>The server is <b>sleeping</b>: it unloaded its model after sitting idle.</span>';
+    else {
+      h += [
+        s.busy == null ? '' : `<span>Requests <b>${s.busy}${s.slots ? ' of ' + s.slots : ''}</b></span>`,
+        s.waiting == null ? '' : `<span>Waiting <b>${s.waiting}</b></span>`,
+        s.tok_s == null ? '' : `<span>Speed <b>${fmt(s.tok_s, 1)} tok/s</b></span>`,
+        s.kv_pct == null ? '' : `<span>Context pool <b>${fmt(s.kv_pct)}%</b></span>`,
+        s.ctx == null ? '' : `<span>Context <b>${Number(s.ctx).toLocaleString()}</b></span>`,
+      ].join('') + `<span class="est" style="margin:0">reported by ${esc(s.via)}${s.limited ? '; it is set to sleep when idle, so hwcast does not ask for requests or speed (that would keep it awake)' : ''}</span>`;
+    }
+    h += '</div>';
+  }
+  return h + '</div>';
+}
+
+function renderGpuProcs(i, g) {
+  const ps = g.procs || [];
+  const box = $(`gpu${i}ProcBox`);
+  box.hidden = !ps.length && !g.procs_note;
+  if (box.hidden) return;
+  const note = $(`gpu${i}PNote`);
+  note.hidden = !g.procs_note; note.textContent = g.procs_note || '';
+  const total = g.vram_total_gb || 0, used = g.vram_used_gb || 0;
+  const sums = g.proc_kinds || {};
+  const parts = Object.keys(KINDS).filter(k => sums[k] > 0.005).map(k => [KINDS[k][0], sums[k], KINDS[k][1]]);
+  const un = Math.max(0, used - (g.procs_vram_gb || 0));
+  if (un > 0.01 && ps.length) parts.push(['Unaccounted', un, '#3a424c']);
+  $(`gpu${i}Kinds`).innerHTML = total ? parts.map(s => `<div style="width:${Math.min(100, s[1] / total * 100)}%;background:${s[2]}"></div>`).join('') : '';
+  $(`gpu${i}KindL`).innerHTML = parts.map(s => `<span><i style="background:${s[2]}"></i>${s[0]} <b>${gb(s[1])}</b></span>`).join('')
+    + (total ? `<span>Free <b>${gb(Math.max(0, total - used))}</b></span>` : '')
+    + (g.procs_shared_gb > 0.05 ? `<span class="warn">In system RAM <b class="warn">${gb(g.procs_shared_gb)}</b></span>` : '');
+  const max = Math.max(1, ...ps.map(p => p.vram_gb || 0));
+  const list = showAll[i] ? ps : ps.slice(0, 5);
+  let h = list.map(p => {
+    const k = `${i}:${p.pid}`;
+    const kd = KINDS[p.kind] || KINDS.app;
+    const sub = `<span class="kind" style="color:${kd[1]}">${kd[0]}</span>` + (p.model ? `<span class="mn">${esc(p.model.name)}</span>` : '') + (p.tags || []).map(t => `<span class="tag">${esc(t)}</span>`).join('');
+    const spill = p.shared_gb > 0.2;
+    return `<div class="grow" data-k="${k}"><div class="fill" style="width:${(p.vram_gb || 0) / max * 100}%;background:${kd[1]}"></div>
+      <span class="n"><span class="car">${openRows[k] ? '▾' : '▸'}</span>${esc(p.name)}<div class="sub">${sub}</div></span>
+      <span class="v num">${p.util ? fmt(p.util) + '%' : ''}</span>
+      <span class="v num ${spill ? 'warn' : 'quiet'}">${p.shared_gb >= 0.001 ? gb(p.shared_gb) : ''}</span>
+      <span class="v num">${gb(p.vram_gb)}</span></div>` + (openRows[k] ? inspector(p) : '');
+  }).join('');
+  if (ps.length > 5) h += `<div class="more" data-all="${i}">${showAll[i] ? 'Show fewer' : `Show ${ps.length - 5} more`}</div>`;
+  $(`gpu${i}Procs`).innerHTML = h;
+}
+
+function showLive(on) {
+  liveOn = on;
+  $('liveBtn').className = 'pill' + (on ? ' on' : '');
+  $('liveTxt').textContent = `Live model stats: ${on ? 'On' : 'Off'}`;
+  $('liveBanner').hidden = !on;
+}
+
+// The switch lives on the PC, so every screen showing this dashboard agrees.
+let liveBusy = 0;
+function setLive(on) {
+  showLive(on);
+  if (lastData) render(lastData);
+  if (DEMO) { demoLive = on; return; }
+  liveBusy = Date.now();
+  fetch('/api/live', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Hwcast': '1' }, body: JSON.stringify({ on }) })
+    .then(r => r.json())
+    .then(r => { if (!r.saved) $('notes').textContent = 'Live model stats could not be saved for the next start: ' + (r.error || 'unknown error'); })
+    .catch(() => { liveBusy = 0; });
+}
+
+document.addEventListener('click', (e) => {
+  const t = e.target;
+  if (t.closest('#liveBtn')) return setLive(!liveOn);
+  const lv = t.closest('[data-live]');
+  if (lv) return setLive(lv.dataset.live === '1');
+  const all = t.closest('[data-all]');
+  if (all) { showAll[all.dataset.all] = !showAll[all.dataset.all]; if (lastData) render(lastData); return; }
+  const r = t.closest('.grow');
+  if (r) { openRows[r.dataset.k] = !openRows[r.dataset.k]; if (lastData) render(lastData); }
+});
 
 const $ =(id) => document.getElementById(id);
 const esc = (t) => String(t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -258,12 +457,18 @@ function rows(el, list, key, unit, color, max) {
 }
 
 function render(d) {
-  last = Date.now();
+  last = Date.now(); lastData = d;
+  // Follow the PC's setting, except in the moment right after a click here.
+  $('liveBtn').hidden = !d.live;
+  if (d.live && Date.now() - liveBusy > 3000 && d.live.on !== liveOn) showLive(d.live.on);
   if (d.host) { $('title').textContent = `hwcast · ${d.host}`; document.title = `hwcast · ${d.host}`; }
   const sensors = d.sensors || { temps: [], fans: [] };
   const cpu = d.cpu;
   $('cpuName').textContent = cpu.name.replace('AMD ', '').replace(/ \d+-Core Processor/, '');
-  setTemp($('cpuTemp'), cpu.tctl, 80, 87);
+  // Intel parts run close to TjMax under load by design, so their limits follow
+  // it; AMD reports no TjMax and keeps the fixed Tctl limits.
+  const tj = cpu.tj_max;
+  setTemp($('cpuTemp'), cpu.tctl, tj ? tj - 15 : 80, tj ? tj - 5 : 87);
   $('cpuLoad').innerHTML = `${fmt(cpu.load)}<small>%</small>`;
   $('cpuPow').textContent = cpu.power_w == null ? '--' : `${fmt(cpu.power_w)} W`;
   $('cpuCcd').textContent = cpu.ccds.length ? cpu.ccds.map(v => fmt(v) + '°').join(' ') : '--';
@@ -278,7 +483,7 @@ function render(d) {
   push('cpuLoad', cpu.load); push('cpuTemp', cpu.tctl);
   draw('cCpu', [
     { data: hist.cpuLoad, min: 0, max: 100, color: '#5aa9ff', fill: true },
-    { data: hist.cpuTemp, min: 30, max: 95, color: '#ffffff', width: 1.3 },
+    { data: hist.cpuTemp, min: 30, max: Math.max(95, tj || 0), color: '#ffffff', width: 1.3 },
   ]);
 
   renderGpus(d.gpus || []);
@@ -346,6 +551,7 @@ function connect() {
 // Demo mode: the same dashboard fed by made-up data. Used by the public live demo
 // (docs/demo/) and only active at /demo/ or with ?demo, which the real service never serves.
 const DEMO = /[?&]demo\b/.test(location.search) || location.pathname.includes('/demo/');
+let demoLive = false;
 
 function demoFeed() {
   const rnd = (a, b) => a + Math.random() * (b - a);
@@ -371,15 +577,41 @@ function demoFeed() {
       power_limit_w: limit, fan_pct: Math.round(30 + 0.5 * u), fan_rpm: Math.round(1000 + 22 * u),
       hotspot: Math.round(temp + 9 + 0.05 * u), mem_temp: Math.round(temp + 12 + 0.1 * u), clock_mhz: Math.round(u > 5 ? 2400 + rnd(-60, 60) : 400),
     });
+    const P0 = [
+      { pid: 4120, kind: 'app', name: 'game', vram_gb: 2 + 9.2 * s.g0 / 100, shared_gb: 0.1, paged_gb: 0.4, commit_gb: 12.4, util: Math.round(s.g0 * 0.9), engines: [['3D', Math.round(s.g0 * 0.9)]], tags: ['D3D12'] },
+      { pid: 1508, kind: 'compositor', name: 'dwm', vram_gb: 0.62, shared_gb: 0.04, paged_gb: 0.24, commit_gb: 0.9, util: Math.round(rnd(1, 4)), engines: [['3D', 2]], tags: [] },
+      { pid: 9020, kind: 'app', name: 'recorder', vram_gb: 0.41, shared_gb: 0, paged_gb: 0, commit_gb: 0.41, util: Math.round(rnd(4, 9)), engines: [['video encode', 6], ['copy', 1]], tags: ['D3D11'] },
+      { pid: 7716, kind: 'browser', name: 'browser', vram_gb: 0.36, shared_gb: 0.3, paged_gb: 0.02, commit_gb: 0.68, util: Math.round(rnd(0, 3)), engines: [['3D', 1]], tags: ['D3D11'] },
+      { pid: 5148, kind: 'app', name: 'terminal', vram_gb: 0.26, shared_gb: 0.03, paged_gb: 0, commit_gb: 0.29, util: 0, engines: [], tags: ['D3D12', 'Vulkan', 'OpenGL'] },
+      { pid: 3312, kind: 'app', name: 'chat', vram_gb: 0.18, shared_gb: 0, paged_gb: 0, commit_gb: 0.18, util: 0, engines: [], tags: ['D3D11'] },
+      { pid: 2210, kind: 'system', name: 'explorer', vram_gb: 0.16, shared_gb: 0, paged_gb: 0, commit_gb: 0.16, util: 0, engines: [], tags: [] },
+    ];
+    const busy = s.g1 > 30 ? 1 : 0;
+    const P1 = [
+      { pid: 6644, kind: 'ai', name: 'llama-server', vram_gb: 8.7, shared_gb: 0, paged_gb: 0, commit_gb: 8.7, util: Math.round(s.g1), engines: [['3D', Math.round(s.g1)]], tags: ['CUDA', 'ggml'],
+        model: { name: 'example-12b-Q4_K_M', confirmed: true, how: 'mapped file + command line', kind: 'LLM', arch: 'example', quant: 'Q4_K_M', layers: 48, gpu_layers: 99, ctx: 16384, file_gb: 6.8, more: 0,
+          weights_gb: 6.8, kv_gb: 1.3, other_gb: 0.6 },
+        server: demoLive ? { via: 'llama-server', busy, slots: 4, waiting: 0, tok_s: busy ? 38 + rnd(-3, 3) : 0, kv_pct: Math.round(41 + 20 * job), ctx: 16384, sleeping: false } : undefined },
+      { pid: 8852, kind: 'ai', name: 'python', vram_gb: 1.9, shared_gb: 0.4, paged_gb: 0.3, commit_gb: 2.6, util: Math.round(s.g1 * 0.2), engines: [['3D', Math.round(s.g1 * 0.2)]], tags: ['CUDA', 'PyTorch'],
+        model: { name: 'image-model', confirmed: false, how: 'a path on the command line', kind: 'Model', file_gb: 1.6, more: 0 } },
+      { pid: 1509, kind: 'compositor', name: 'dwm', vram_gb: 0.13, shared_gb: 0, paged_gb: 0, commit_gb: 0.13, util: 0, engines: [], tags: [] },
+    ];
+    const withProcs = (g, procs, extra) => {
+      const kinds = {};
+      procs.forEach(p => { kinds[p.kind] = (kinds[p.kind] || 0) + p.vram_gb; });
+      const held = procs.reduce((a, p) => a + p.vram_gb, 0);
+      return Object.assign(g, { procs, proc_kinds: kinds, procs_vram_gb: held, procs_shared_gb: procs.reduce((a, p) => a + p.shared_gb, 0), vram_used_gb: held + 0.4 }, extra);
+    };
     return {
       host: 'demo',
+      live: { on: demoLive },
       board: { name: 'Demo board', profile: 'demo' },
       cpu: { name: '8-Core Processor', tctl, ccds: [tctl - 7], power_w: 28 + 0.9 * s.cpu, load: s.cpu, cores: cores.map(r1) },
       mem: {
         used_gb: 64 * s.ram / 100, total_gb: 64, commit_used_gb: 64 * s.ram / 100 * 1.25, commit_total_gb: 80,
         pagefile_used_gb: s.pf, pagefile_size_gb: 16, pagefile_peak_gb: 5.2,
       },
-      gpus: [gpu(0, 'GPU model A', s.g0, g0t, 16, 300), gpu(1, 'GPU model B', s.g1, g1t, 12, 250)],
+      gpus: [withProcs(gpu(0, 'GPU model A', s.g0, g0t, 16, 300), P0, { enc: 6, dec: 0, pcie_gen: 4, pcie_width: 16 }), withProcs(gpu(1, 'GPU model B', s.g1, g1t, 12, 250), P1, { enc: 0, dec: 0, pcie_gen: 4, pcie_width: 8 })],
       sensors: {
         temps: [
           { id: 'demo.t0', label: 'System', v: Math.round(31 + 0.06 * s.g0) },

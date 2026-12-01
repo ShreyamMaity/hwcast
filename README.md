@@ -11,7 +11,7 @@
 [![Live demo](assets/badges/demo.svg)](https://shreyammaity.github.io/hwcast/demo/)
 [![Setup with an agent](assets/badges/agent.svg)](https://shreyammaity.github.io/hwcast/setup/)
 
-A tiny Windows service that serves a live hardware dashboard for your PC to any browser on your network: CPU, every NVIDIA and AMD Radeon GPU, RAM, page file, motherboard temperatures, fans and the apps using the most resources, updated every second. It also feeds the same data to AI agents through a built-in MCP server and to mods like small displays.
+A tiny Windows service that serves a live hardware dashboard for your PC to any browser on your network: CPU, every NVIDIA and AMD Radeon GPU, which processes and models hold each GPU's memory, RAM, page file, motherboard temperatures, fans and the apps using the most resources, updated every second. It also feeds the same data to AI agents through a built-in MCP server and to mods like small displays.
 
 Nothing to install on the viewing device. Open the address in any browser on your local network (a laptop, a spare monitor, a tablet, a phone) and leave it open.
 
@@ -28,6 +28,7 @@ The same live data goes beyond the browser:
 
 - **One exe, one double-click**: installs itself as a Windows service that starts at boot. No installer framework, no runtime.
 - **Every GPU detected automatically**: each NVIDIA and AMD Radeon card gets its own panel and graph, NVIDIA cards numbered the same way as `nvidia-smi`.
+- **Who is using the GPU**: every process on each card with its VRAM, load and runtime, and for a local model its name, quantization and an estimate of weights and KV cache. See [GPU processes and models](#gpu-processes-and-models).
 - **Real sensors**: CPU temperature and package power, motherboard temperatures, fans and your own thermistor probes, read directly through the signed PawnIO driver.
 - **Costs nothing when nobody is watching**: sensors are only read while a dashboard is open. 0% CPU and about 0.2 MB of RAM otherwise.
 - **Local network by default**: any device at home can open it, nothing is exposed to the internet. Works through Tailscale or any VPN for access from elsewhere.
@@ -115,15 +116,27 @@ The connection is encrypted by Tailscale end to end. Anyone you share your tailn
 | CPU while a dashboard is open | about 1.3% of one core |
 | Memory while a dashboard is open | about 23 MB (mostly the NVIDIA library) |
 | Network | about 1 KB per second per viewer |
-| Download | one exe, about 730 KB |
+| Download | one exe, about 950 KB |
 
 ## What it shows
 
 - **CPU**: temperature (Tctl on AMD, package on Intel), per CCD temperatures (AMD), package power, total and per thread load, 5 minute graph
-- **GPUs** (NVIDIA and AMD Radeon): temperature, hotspot and memory temperature where the card reports them, load, power (vs limit on NVIDIA), VRAM, clock and fan speed for every card, each with its own graph
+- **GPUs** (NVIDIA and AMD Radeon): temperature, hotspot and memory temperature where the card reports them, load, power (vs limit on NVIDIA), VRAM, clock and fan speed for every card, each with its own graph. NVIDIA cards also show memory activity, encoder and decoder load, the PCIe link and why the clocks are held back, if they are
+- **GPU processes**: one tile per card listing the processes on it with VRAM, memory spilled into system RAM, load and runtime tags (CUDA, D3D12, Vulkan and so on), under a bar that splits the card's memory by kind of process. Open a row for the detail, including the model a process holds
 - **Memory**: RAM used and free, page file in use and peak, commit charge, graph of both
 - **Board**: motherboard temperatures, fan speeds, and external thermistor probes as large tiles
-- **Top processes**: by CPU and by memory, grouped by app the way Task Manager groups them
+- **CPU processes** and **Memory processes**: the top apps of each, grouped the way Task Manager groups them
+
+## GPU processes and models
+
+Task Manager says "15 GB used". hwcast says by what.
+
+- **Per process**: VRAM on the card, GPU memory sitting in system RAM, load, and which engines are busy (3D, copy, video encode, video decode). These come from the same Windows counters Task Manager reads, so they work on NVIDIA, AMD and Intel and for Direct3D, Vulkan, OpenGL and CUDA alike.
+- **What it is**: each process is labelled AI, App, Virtual machine, Browser, Compositor or System, with the runtimes it has loaded.
+- **Which model**: for a process running a local model (llama.cpp, Ollama, LM Studio, PyTorch and others) the model's name, whether it is confirmed loaded, and for GGUF files the architecture, quantization, layers and an estimate of how its memory splits into weights and KV cache.
+- **Live model stats** (off by default): one switch on the dashboard lets hwcast ask llama-server or Ollama on the same PC for requests in progress, tokens per second and context fill. A banner shows while it is on.
+
+Measured numbers and estimates are labelled as such. The full explanation of every figure, and what cannot be known, is in [docs/gpu-processes.md](docs/gpu-processes.md).
 
 ## Requirements
 
@@ -154,7 +167,8 @@ Optional `config.json` in the install folder (default `C:\Program Files\hwcast`)
   "allow": ["127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"],
   "labels": { "it8696e.t5": "Between GPUs" },
   "probes": ["it8696e.t5", "it87952e.t1"],
-  "hide": ["it8696e.f5"]
+  "hide": ["it8696e.f5"],
+  "live_models": false
 }
 ```
 
@@ -165,17 +179,19 @@ Optional `config.json` in the install folder (default `C:\Program Files\hwcast`)
 | `labels` | Rename any sensor. IDs look like `it8696e.t5` (chip, temperature channel 6) or `it8696e.f0` (chip, fan 1). `hwcast --once` lists them all |
 | `probes` | Sensors to show as large tiles with their own graph, meant for thermistor probes you placed yourself |
 | `hide` | Sensors to leave out |
+| `live_models` | Live model stats, the dashboard's switch: ask model servers on this PC for their status. The switch writes this for you; no restart needed |
 
 ## How it works
 
 ```
-sensors (PawnIO, NVML, Windows)  >  hwcast service  >  Server-Sent Events over your network  >  browser
+sensors (PawnIO, NVML, ADL, Windows)  >  hwcast service  >  Server-Sent Events over your network  >  browser
 ```
 
 - The service serves one HTML page and a `/events` stream. The browser keeps that stream open and receives one small JSON update per second, then draws everything locally. History lives in the browser, nothing is written to disk.
 - Sensors are read only while at least one viewer is connected. When the last one leaves, the GPU libraries are unloaded and memory is handed back to Windows.
 - CPU and board sensors are read through PawnIO, a signed driver that runs small sandboxed modules for port and register access. hwcast only reads sensors and never writes fan or voltage settings. It holds the same bus locks HWiNFO, LibreHardwareMonitor and vendor tools use, so they can run at the same time.
-- No WMI, no polling of other tools, no telemetry of its own.
+- Per-process GPU figures come from Windows' own GPU performance counters, read every two seconds while a viewer is connected.
+- No WMI, no telemetry of its own, and no talking to other programs unless you turn on Live model stats.
 
 `/api/now` returns one JSON snapshot, handy for scripts and home automation. `/mcp` serves the same data to AI agents ([docs/mcp.md](docs/mcp.md)).
 
@@ -199,7 +215,9 @@ claude mcp add --scope user --transport http hwcast http://192.168.1.20:8340/mcp
 |---|---|
 | `get_summary` | CPU, every GPU, RAM and the busiest apps in one compact reading |
 | `get_cpu`, `get_gpus`, `get_memory`, `get_sensors`, `get_processes` | Detail for one area |
-| `check_gpu_free` | Watches the GPUs for a few seconds and says which one is free for a job that needs a given amount of VRAM |
+| `get_gpu_processes` | Which processes hold each GPU's memory and keep it busy, with the model each one runs |
+| `check_gpu_free` | Watches the GPUs for a few seconds and says which one is free for a job that needs a given amount of VRAM, and who the biggest users of each card are |
+| `gpu_memory_change` | Watches for some seconds and reports which processes grew or shrank on each GPU, to see what a job costs |
 | `sample` | Min, average and max of any metrics over up to a minute |
 | `wait_for` | Waits until a metric drops below or rises above a value, for example until a render finishes or a GPU cools down |
 | `list_metrics`, `get_snapshot` | Every metric name with its value, and the raw snapshot |
@@ -219,9 +237,10 @@ Built one? Open a pull request that adds it to this table.
 ## Security
 
 - Only this PC, your local network and VPN addresses (`100.64.0.0/10`) can connect by default. hwcast checks this itself, and the installer's firewall rule enforces it too. Nothing is opened to the internet.
-- Read only. There is nothing to control on the dashboard, and the MCP tools for agents only read too.
+- Read only. The dashboard has one control, the Live model stats switch, and the MCP tools for agents only read.
+- Live model stats is off until you turn it on. While on, hwcast sends read-only status requests to model servers on this same PC and to nothing else. It never sends credentials or work for the model. A page on another site cannot flip the switch.
 - The MCP endpoint refuses requests from web pages served by other sites, so a page you visit cannot use it to read your PC.
-- No login. Anyone on your local network can see the dashboard (hardware stats and the names of running apps). If that matters, narrow `allow` in `config.json`.
+- No login. Anyone on your local network can see the dashboard (hardware stats, the names of running apps and the file names of loaded models) and flip the Live model stats switch. If that matters, narrow `allow` in `config.json`.
 - Plain HTTP. That is fine on a home network or inside a VPN tunnel. Use a reverse proxy with HTTPS and authentication if you expose it any further.
 - The service runs as LocalSystem because reading CPU and motherboard sensors needs it. Interactive users can start and stop it; only administrators can install, change or remove it.
 
@@ -258,12 +277,13 @@ Releases are not code signed yet, so Windows SmartScreen may warn the first time
 - Contributions from people outside the team are reviewed before they are merged.
 ## Privacy
 
-hwcast does not send any information to other networked systems. It serves the dashboard only to devices that open it (this PC, your local network and VPN addresses by default) and has no telemetry, analytics or update checks. The only outbound connection is optional and happens during installation, when you agree to install the PawnIO driver through winget.
+hwcast does not send any information to other networked systems. Live model stats, when you turn it on, only talks to programs on the same PC. It serves the dashboard only to devices that open it (this PC, your local network and VPN addresses by default) and has no telemetry, analytics or update checks. The only outbound connection is optional and happens during installation, when you agree to install the PawnIO driver through winget.
 
 ## Credits
 
 - [PawnIO](https://pawnio.eu) and [PawnIO.Modules](https://github.com/namazso/PawnIO.Modules) by namazso, for safe sensor access on Windows
 - [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor), whose Super I/O and Ryzen code this follows
+- [gputaskman](https://github.com/shanselman/gputaskman) by Scott Hanselman, whose approach to per-process GPU memory and model identification the GPU process view follows
 - See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) for licenses
 
 ## License

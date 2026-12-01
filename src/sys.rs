@@ -76,17 +76,20 @@ pub struct Procs {
     prev: HashMap<usize, i64>,
     at: Option<Instant>,
     ncpu: f64,
+    /// Image name of every process seen in the last sample, by pid.
+    pub names: HashMap<u32, String>,
 }
 
 impl Procs {
     pub fn new() -> Self {
         let ncpu = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1) as f64;
-        Procs { buf: Vec::new(), prev: HashMap::new(), at: None, ncpu }
+        Procs { buf: Vec::new(), prev: HashMap::new(), at: None, ncpu, names: HashMap::new() }
     }
 
     pub fn release(&mut self) {
         self.buf = Vec::new();
         self.prev.clear();
+        self.names = HashMap::new();
         self.at = None;
     }
 
@@ -109,6 +112,7 @@ impl Procs {
         let now = Instant::now();
         let elapsed_100ns = self.at.map(|a| now.duration_since(a).as_secs_f64() * 1e7).unwrap_or(0.0);
         let mut cur = HashMap::new();
+        let mut names = HashMap::new();
         let mut groups: HashMap<String, ProcStat> = HashMap::new();
         let mut off = 0usize;
         let b = &self.buf;
@@ -132,6 +136,7 @@ impl Procs {
             };
             cur.insert(pid, cpu_time);
             if pid != 0 {
+                names.insert(pid as u32, name.clone());
                 let d = self.prev.get(&pid).map(|p| (cpu_time - p).max(0)).unwrap_or(0);
                 let pct = if elapsed_100ns > 0.0 { d as f64 / elapsed_100ns / self.ncpu * 100.0 } else { 0.0 };
                 let key = name.trim_end_matches(".exe").to_string();
@@ -146,6 +151,7 @@ impl Procs {
             off += next;
         }
         self.prev = cur;
+        self.names = names;
         self.at = Some(now);
         groups.into_values().collect()
     }

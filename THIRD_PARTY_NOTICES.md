@@ -20,6 +20,15 @@ decoding and Gigabyte board label tables were written by following
 hwcast; it is credited here and in `src/superio.rs`, `src/cpu.rs` and
 `src/board.rs`.
 
+## gputaskman (reference)
+
+The GPU process view (per-process memory and load from the Windows GPU performance
+counters, runtime and model identification, GGUF size estimates and the rules for
+asking local model servers for their status) follows the approach of
+[gputaskman](https://github.com/shanselman/gputaskman) by Scott Hanselman (MIT
+License). No gputaskman code is distributed with hwcast; it is credited here, in the
+README and in `docs/gpu-processes.md`.
+
 ## Rust crates
 
 | Crate | License |

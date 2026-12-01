@@ -12,10 +12,13 @@ mod adl;
 mod board;
 mod cpu;
 mod gpu;
+mod gpuproc;
+mod live;
 mod manage;
 mod mcp;
 mod nvapi;
 mod pawnio;
+mod procinfo;
 mod service;
 mod superio;
 mod sys;
@@ -40,6 +43,8 @@ struct Config {
     labels: HashMap<String, String>,
     probes: Option<Vec<String>>,
     hide: Vec<String>,
+    /// Ask local model servers for their status (the dashboard's Live model stats switch).
+    live_models: bool,
 }
 
 fn parse_cidr(s: &str) -> Option<(u32, u32)> {
@@ -64,9 +69,9 @@ fn load_config() -> Config {
         labels: HashMap::new(),
         probes: None,
         hide: Vec::new(),
+        live_models: false,
     };
-    let path = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("config.json")));
-    let Some(text) = path.and_then(|p| std::fs::read_to_string(p).ok()) else { return cfg };
+    let Some(text) = config_path().and_then(|p| std::fs::read_to_string(p).ok()) else { return cfg };
     // Windows PowerShell 5 writes UTF-8 with a BOM, which serde_json rejects.
     let v: Value = match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
         Ok(v) => v,
@@ -90,7 +95,26 @@ fn load_config() -> Config {
     }
     cfg.probes = strings(&v["probes"]);
     cfg.hide = strings(&v["hide"]).unwrap_or_default();
+    cfg.live_models = v["live_models"].as_bool().unwrap_or(false);
     cfg
+}
+
+fn config_path() -> Option<std::path::PathBuf> {
+    std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.join("config.json")))
+}
+
+/// Remember the Live model stats switch in config.json, leaving every other setting as it is.
+fn save_live(on: bool) -> Result<(), String> {
+    let path = config_path().ok_or("no config path")?;
+    let mut v: Value = match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("config.json is not valid JSON: {e}"))?,
+        Err(_) => json!({}),
+    };
+    if !v.is_object() {
+        return Err("config.json is not a JSON object".into());
+    }
+    v["live_models"] = json!(on);
+    std::fs::write(&path, serde_json::to_string_pretty(&v).unwrap() + "\n").map_err(|e| e.to_string())
 }
 
 struct Sampler {
@@ -108,6 +132,8 @@ struct Sampler {
     cores: cpu::CoreLoad,
     procs: sys::Procs,
     gpus: gpu::Gpus,
+    gproc: gpuproc::GpuProcs,
+    live: Arc<live::Live>,
     cpu_name: String,
     notes: Vec<String>,
     last_procs: Value,
@@ -116,7 +142,7 @@ struct Sampler {
 }
 
 impl Sampler {
-    fn new(cfg: &Config) -> Self {
+    fn new(cfg: &Config, live: Arc<live::Live>) -> Self {
         let isa = pawnio::NamedMutex::open(r"Global\Access_ISABUS.HTP.Method");
         let pci = pawnio::NamedMutex::open(r"Global\Access_PCI");
         let mut notes = Vec::new();
@@ -158,6 +184,8 @@ impl Sampler {
             cores: cpu::CoreLoad::new(),
             procs: sys::Procs::new(),
             gpus: gpu::Gpus::new(),
+            gproc: gpuproc::GpuProcs::new(),
+            live,
             cpu_name: cpu::cpu_id().2,
             notes,
             last_procs: json!({"cpu": [], "mem": []}),
@@ -168,6 +196,7 @@ impl Sampler {
 
     fn release(&mut self) {
         self.gpus.release();
+        self.gproc.release();
         self.procs.release();
         self.self_cpu = None;
         sys::trim();
@@ -177,6 +206,7 @@ impl Sampler {
     fn prime(&mut self) {
         self.cores.sample();
         self.procs.sample();
+        self.gproc.prime();
         if let Some(c) = &mut self.cpu {
             c.read(self.pci.as_ref());
         }
@@ -190,7 +220,8 @@ impl Sampler {
         let pci = self.pci.as_ref();
         let cpu_r = self.cpu.as_mut().map(|c| c.read(pci));
         let mem = sys::memory();
-        let gpus = self.gpus.read();
+        let mut gpus = self.gpus.read();
+        self.gproc.attach(&mut gpus, &self.procs.names, &self.live, self.tick % 2 == 1);
 
         let mut temps = Vec::new();
         let mut fans = Vec::new();
@@ -273,9 +304,10 @@ impl Sampler {
                 "pagefile_peak_gb": mem.pagefile_peak_gb,
             },
             "gpus": gpus,
+            "live": {"on": self.live.is_on()},
             "sensors": {"temps": temps, "fans": fans},
             "procs": self.last_procs,
-            "self": {"rss_mb": rss_mb, "cpu_pct": self_pct, "sample_ms": t0.elapsed().as_secs_f64() * 1000.0},
+            "self": {"rss_mb": rss_mb, "cpu_pct": self_pct, "sample_ms": t0.elapsed().as_secs_f64() * 1000.0, "gpu_procs_ms": self.gproc.cost_ms},
             "notes": self.notes.iter().chain(&self.gpus.amd_note).collect::<Vec<_>>(),
         })
     }
@@ -291,6 +323,7 @@ struct HubState {
 struct Hub {
     st: Mutex<HubState>,
     cv: Condvar,
+    live: Arc<live::Live>,
 }
 
 impl Hub {
@@ -404,13 +437,14 @@ fn handle(mut stream: TcpStream, hub: Arc<Hub>) {
         return;
     }
     // Headers: only the body length and browser origin matter (for /mcp).
-    let (mut len, mut origin) = (0usize, None::<String>);
+    let (mut len, mut origin, mut ours) = (0usize, None::<String>, false);
     let mut h = String::new();
     while reader.read_line(&mut h).map(|n| n > 2).unwrap_or(false) {
         if let Some((k, v)) = h.split_once(':') {
             match k.trim().to_ascii_lowercase().as_str() {
                 "content-length" => len = v.trim().parse().unwrap_or(0),
                 "origin" => origin = Some(v.trim().to_string()),
+                "x-hwcast" => ours = true,
                 _ => {}
             }
         }
@@ -441,6 +475,27 @@ fn handle(mut stream: TcpStream, hub: Arc<Hub>) {
                     None => respond(&mut stream, "202 Accepted", "text/plain", b""),
                 },
             }
+        }
+        "/api/live" => {
+            if method != "POST" {
+                return respond(&mut stream, "200 OK", "application/json", json!({"on": hub.live.is_on()}).to_string().as_bytes());
+            }
+            // The dashboard sends this header. A page on another site cannot add it
+            // without the browser asking first, and that question is never answered.
+            if !ours || len > 1024 {
+                return respond(&mut stream, "403 Forbidden", "text/plain", b"not from the dashboard");
+            }
+            let mut body = vec![0u8; len];
+            if reader.read_exact(&mut body).is_err() {
+                return;
+            }
+            let Some(on) = serde_json::from_slice::<Value>(&body).ok().and_then(|v| v["on"].as_bool()) else {
+                return respond(&mut stream, "400 Bad Request", "text/plain", b"expected {\"on\": true or false}");
+            };
+            hub.live.set(on);
+            let saved = save_live(on);
+            let out = json!({"on": on, "saved": saved.is_ok(), "error": saved.err()});
+            respond(&mut stream, "200 OK", "application/json", out.to_string().as_bytes())
         }
         "/" | "/index.html" => respond(&mut stream, "200 OK", "text/html; charset=utf-8", INDEX_HTML.as_bytes()),
         "/manifest.json" => respond(
@@ -551,7 +606,7 @@ fn main() {
 
 fn print_snapshot() {
     let cfg = load_config();
-    let mut s = Sampler::new(&cfg);
+    let mut s = Sampler::new(&cfg, live::Live::start(false));
     s.prime();
     thread::sleep(TICK);
     println!("{}", serde_json::to_string_pretty(&s.sample()).unwrap());
@@ -561,8 +616,9 @@ fn print_snapshot() {
 pub(crate) fn run_server() {
     let cfg = load_config();
     lower_priority();
-    let hub = Arc::new(Hub { st: Mutex::new(HubState::default()), cv: Condvar::new() });
-    let sampler = Sampler::new(&cfg);
+    let live = live::Live::start(cfg.live_models);
+    let hub = Arc::new(Hub { st: Mutex::new(HubState::default()), cv: Condvar::new(), live: live.clone() });
+    let sampler = Sampler::new(&cfg, live);
     for n in &sampler.notes {
         eprintln!("{n}");
     }

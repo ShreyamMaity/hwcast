@@ -14,11 +14,30 @@
   {
     "name": "get_gpus",
     "title": "GPU detail",
-    "description": "Every GPU: NVIDIA (index as nvidia-smi counts them) then AMD Radeon: temperature, hotspot and memory temperature, core and memory-controller load, VRAM used/free/total, power and limit, clock, fan.",
+    "description": "Every GPU: NVIDIA (index as nvidia-smi counts them) then AMD Radeon: temperature, hotspot and memory temperature, core and memory-controller load, VRAM used/free/total, power and limit, clock, fan, encoder and decoder load, PCIe link, and what is holding the clocks back if anything.",
     "properties": {
       "index": {
         "description": "Only this GPU. Omit for all.",
         "minimum": 0,
+        "type": "integer"
+      }
+    }
+  },
+  {
+    "name": "get_gpu_processes",
+    "title": "GPU processes",
+    "description": "Which processes hold each GPU's memory and keep it busy: VRAM on the card, memory spilled into system RAM, load and engines per process, its kind (AI, app, virtual machine, browser, compositor, system) and loaded runtimes (CUDA, D3D12, Vulkan and so on). For a process running a model: the model's name, how it was identified, quantization, layers, context and estimated weights and KV cache sizes. Use this to answer 'what is using the GPU'.",
+    "properties": {
+      "index": {
+        "description": "Only this GPU. Omit for all.",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "top": {
+        "default": 8,
+        "description": "How many processes per GPU, largest first.",
+        "maximum": 32,
+        "minimum": 1,
         "type": "integer"
       }
     }
@@ -76,7 +95,7 @@
   {
     "name": "check_gpu_free",
     "title": "Check GPU free",
-    "description": "Decide whether a GPU is free for new work: watches every GPU for a few seconds and reports average and peak load, minimum free VRAM and a free/busy verdict for each, plus the best free GPU.",
+    "description": "Decide whether a GPU is free for new work: watches every GPU for a few seconds and reports average and peak load, minimum free VRAM and a free/busy verdict for each, plus the best free GPU. For each GPU it also names the biggest users (process, VRAM, load and model if one is identified).",
     "properties": {
       "max_load_pct": {
         "default": 10,
@@ -94,6 +113,25 @@
         "default": 3,
         "maximum": 30,
         "minimum": 1,
+        "type": "number"
+      }
+    }
+  },
+  {
+    "name": "gpu_memory_change",
+    "title": "GPU memory change",
+    "description": "Watch GPU memory for a number of seconds and report what changed: per GPU the VRAM before and after, and which processes grew, shrank, started or went away. Start it, then start or stop your job, to see what the job costs.",
+    "properties": {
+      "seconds": {
+        "default": 10,
+        "maximum": 120,
+        "minimum": 1,
+        "type": "number"
+      },
+      "min_change_gb": {
+        "default": 0.05,
+        "description": "Ignore changes smaller than this.",
+        "minimum": 0,
         "type": "number"
       }
     }

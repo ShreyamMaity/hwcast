@@ -68,13 +68,15 @@ Other clients: use their "HTTP" or "streamable HTTP" server type with the same U
 | `get_summary` | One compact reading of the whole PC: CPU temperature, load and power; every GPU's temperature, load, VRAM, power and fan; RAM; the busiest apps. Agents should start here |
 | `get_cpu` | CPU model, temperature (Tctl on AMD, package on Intel) and per CCD temperature on AMD, package power, total load and every logical processor's load |
 | `get_gpus` | Every GPU (NVIDIA, then AMD Radeon), or one with `index`: temperature, hotspot, memory temperature, core and memory controller load, VRAM used, free and total, power and limit, clock, fan % and RPM |
+| `get_gpu_processes` | Per GPU (or one with `index`), the `top` processes (default 8) by VRAM: memory on the card and in system RAM, load and engines, kind, loaded runtimes, and for a model process the model's name, how it was identified, quantization, layers, context and estimated weights and KV cache. Also what share of the card's memory the list accounts for. Explained in [gpu-processes.md](gpu-processes.md) |
 | `get_memory` | RAM, commit charge and page file |
 | `get_sensors` | Motherboard temperatures, thermistor probes and fan speeds with their labels and ids |
 | `get_processes` | The six apps using the most CPU and the six using the most memory |
 | `get_snapshot` | The full raw snapshot, the same JSON mods receive ([docs/mods.md](mods.md)) |
 | `list_metrics` | Every metric name this PC offers, with unit and current value |
 | `sample` | Watches `metrics` for `seconds` (1 to 60, default 5) and returns min, average, max and last of each |
-| `check_gpu_free` | Watches every GPU for a few seconds and says which are free: peak load under `max_load_pct` (default 10) and at least `need_vram_gb` VRAM free. Also names the best one |
+| `check_gpu_free` | Watches every GPU for a few seconds and says which are free: peak load under `max_load_pct` (default 10) and at least `need_vram_gb` VRAM free. Also names the best one, and the biggest users of each card (process, VRAM, load and model) |
+| `gpu_memory_change` | Watches for `seconds` (1 to 120, default 10) and reports, per GPU, VRAM before and after and which processes grew, shrank, started or went away by at least `min_change_gb` (default 0.05). Start it, then start or stop a job, to see what the job costs |
 | `wait_for` | Blocks until a metric stays `below` or `above` a value for `hold_seconds` (default 5), or `timeout_seconds` passes (default 120, up to 600) |
 
 ### Metric names

@@ -43,10 +43,17 @@ Every snapshot carries `"api": 1`. Fields may be added at any time without chang
 | `gpus[].power_w`, `power_limit_w`, `clock_mhz` | Power, limit, core clock (AMD: board power, no limit, so `power_limit_w` is `null`) |
 | `gpus[].fan_pct`, `fan_rpm` | Fan speed in percent and RPM, the fastest fan channel on the card |
 | `gpus[].vram_used_gb`, `vram_total_gb` | Video memory |
+| `gpus[].enc`, `dec`, `pcie_gen`, `pcie_width`, `throttle` | NVIDIA only: encoder and decoder load in percent, PCIe link generation and width, and why the clocks are held back (`null` when they are not) |
+| `gpus[].bus` | PCI bus number of the card |
+| `gpus[].procs[]` | Processes on this card, largest first (at most 16, plus any that are busy): `pid`, `name`, `kind` (`ai`, `app`, `vm`, `browser`, `compositor`, `system`), `tags[]` (loaded runtimes), `vram_gb`, `shared_gb` (GPU memory in system RAM), `commit_gb`, `paged_gb` (estimate), `util` (percent), `engines[]` (`[name, percent]`). Refreshed every two seconds. Missing when Windows offers no counters for the card; then `procs_note` says why |
+| `gpus[].procs[].model` | For a process holding a model: `name`, `confirmed`, `how` (the evidence), `kind`, `file_gb`, and for GGUF files `arch`, `quant`, `layers`, `gpu_layers`, `ctx`, plus the estimates `weights_gb`, `kv_gb`, `other_gb` when they fit. See [gpu-processes.md](gpu-processes.md) |
+| `gpus[].procs[].server` | Only with Live model stats on: what the model server reports (`via`, `busy`, `slots`, `waiting`, `tok_s`, `kv_pct`, `ctx`, `sleeping`, or `models[]` for Ollama) |
+| `gpus[].proc_kinds`, `procs_vram_gb`, `procs_shared_gb` | VRAM by kind of process, and the totals over all processes on the card |
+| `live.on` | Whether Live model stats is on |
 | `sensors.temps[]` | Board temperatures: `id`, `label`, `v` (degrees C or `null`), `probe` (thermistor header), `socket` (CPU socket sensor) |
 | `sensors.fans[]` | Board fans: `id`, `label`, `rpm` (or `null`) |
 | `procs.cpu[]`, `procs.mem[]` | Top apps by CPU percent (`pct`) and memory (`gb`), with process count `n` |
-| `self` | hwcast's own CPU, memory and sampling time |
+| `self` | hwcast's own CPU, memory and sampling time (`gpu_procs_ms` is the cost of the last GPU process reading) |
 | `notes[]` | Detection notes, for troubleshooting |
 
 Any value can be `null` when the sensor is missing on a given machine. Sensor `id`s are stable across restarts; labels can be renamed by the user, so match on `id` when you need a specific board sensor.

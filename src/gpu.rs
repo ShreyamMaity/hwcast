@@ -4,6 +4,7 @@
 
 use crate::adl::Adl;
 use crate::nvapi::NvApi;
+use nvml_wrapper::bitmasks::device::ThrottleReasons;
 use nvml_wrapper::enum_wrappers::device::{Clock, TemperatureSensor};
 use nvml_wrapper::Nvml;
 use serde_json::{json, Value};
@@ -65,13 +66,29 @@ impl Gpus {
                 let fans = d.num_fans().unwrap_or(1).max(1);
                 let fan_pct = (0..fans).filter_map(|f| d.fan_speed(f).ok()).max();
                 let fan_rpm = (0..fans).filter_map(|f| d.fan_speed_rpm(f).ok()).max();
-                let extra = match (&self.nvapi, d.pci_info()) {
-                    (Some(api), Ok(pci)) => api.read(pci.bus),
+                let pci = d.pci_info().ok();
+                let extra = match (&self.nvapi, &pci) {
+                    (Some(api), Some(pci)) => api.read(pci.bus),
                     _ => Default::default(),
                 };
+                // Why the card is holding its clocks back, if it is. Idle and
+                // application-set clocks are normal states, not throttling.
+                let throttle = d.current_throttle_reasons().ok().and_then(|r| {
+                    [
+                        (ThrottleReasons::HW_THERMAL_SLOWDOWN, "hardware thermal limit"),
+                        (ThrottleReasons::SW_THERMAL_SLOWDOWN, "thermal limit"),
+                        (ThrottleReasons::HW_POWER_BRAKE_SLOWDOWN, "power brake"),
+                        (ThrottleReasons::HW_SLOWDOWN, "hardware slowdown"),
+                        (ThrottleReasons::SW_POWER_CAP, "power cap"),
+                    ]
+                    .into_iter()
+                    .find(|(flag, _)| r.contains(*flag))
+                    .map(|(_, why)| why)
+                });
                 json!({
                     "index": i,
                     "vendor": "nvidia",
+                    "bus": pci.as_ref().map(|p| p.bus),
                     "name": d.name().unwrap_or_default().replace("NVIDIA GeForce ", ""),
                     "temp": d.temperature(TemperatureSensor::Gpu).ok(),
                     "hotspot": extra.hotspot,
@@ -85,6 +102,11 @@ impl Gpus {
                     "fan_pct": fan_pct,
                     "fan_rpm": fan_rpm,
                     "clock_mhz": d.clock_info(Clock::Graphics).ok(),
+                    "enc": d.encoder_utilization().ok().map(|u| u.utilization),
+                    "dec": d.decoder_utilization().ok().map(|u| u.utilization),
+                    "pcie_gen": d.current_pcie_link_gen().ok(),
+                    "pcie_width": d.current_pcie_link_width().ok(),
+                    "throttle": throttle,
                 })
             })
             .collect()

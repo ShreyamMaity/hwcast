@@ -83,6 +83,7 @@ unsafe extern "system" fn adl_malloc(size: i32) -> *mut c_void {
 
 struct Card {
     adapter: i32,
+    bus: i32,
     name: String,
     vram_total_gb: Option<f64>,
 }
@@ -192,7 +193,7 @@ impl Adl {
                 (f(ctx, a.index, &mut m) == 0 && m.size > 0).then(|| m.size as f64 / 1073741824.0)
             });
             let name = cstr(&a.name).replace("AMD Radeon(TM) ", "Radeon ").replace("AMD ", "");
-            adl.cards.push(Card { adapter: a.index, name, vram_total_gb });
+            adl.cards.push(Card { adapter: a.index, bus: a.bus, name, vram_total_gb });
         }
         if adl.cards.is_empty() {
             why.dedup();
@@ -221,6 +222,7 @@ impl Adl {
                 json!({
                     "index": first_index + i,
                     "vendor": "amd",
+                    "bus": c.bus,
                     "name": c.name,
                     "temp": temp(TEMP_EDGE),
                     "hotspot": temp(TEMP_HOTSPOT),
