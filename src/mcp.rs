@@ -107,6 +107,7 @@ fn call(name: &str, args: &Value, src: &dyn Source) -> Value {
                 "get_gpus" => gpus(&s, args),
                 "get_gpu_processes" => gpu_processes(&s, args),
                 "get_memory" => Ok(memory(&s)),
+                "get_drives" => drives(&s, args),
                 "get_sensors" => Ok(sensors(&s)),
                 "get_processes" => Ok(processes(&s)),
                 "get_snapshot" => Ok(s),
@@ -346,9 +347,61 @@ fn summary(s: &Value) -> Value {
             "used_pct": r(pct(f(&m["used_gb"]), f(&m["total_gb"])), 0),
             "pagefile_used_gb": r(f(&m["pagefile_used_gb"]), 1),
         },
+        "drives": s["disks"].as_array().into_iter().flatten().map(|d| json!({
+            "drive": d["n"], "model": d["model"], "letters": letters(d),
+            "temp_c": r(f(&d["temp"]), 0), "health_left_pct": r(f(&d["health_pct"]), 0), "status": d["status"],
+            "space_used_pct": r(space(d).map(|(u, t)| u / t * 100.0), 0),
+        })).collect::<Vec<_>>(),
         "top_cpu": top("cpu", "pct"),
         "top_memory": top("mem", "gb"),
     })
+}
+
+fn letters(d: &Value) -> Vec<Value> {
+    d["vols"].as_array().into_iter().flatten().map(|v| json!(format!("{}:", v["letter"].as_str().unwrap_or("")))).collect()
+}
+
+/// Used and total GB over a drive's lettered partitions.
+fn space(d: &Value) -> Option<(f64, f64)> {
+    let (mut used, mut total) = (0.0, 0.0);
+    for v in d["vols"].as_array().into_iter().flatten() {
+        let t = f(&v["total_gb"]).unwrap_or(0.0);
+        total += t;
+        used += t - f(&v["free_gb"]).unwrap_or(0.0);
+    }
+    (total > 0.0).then_some((used, total))
+}
+
+fn drive_view(d: &Value) -> Value {
+    let mb = |k: &str| r(f(&d[k]).map(|v| v / 1e6), 1);
+    let sp = space(d);
+    json!({
+        "drive": d["n"], "model": d["model"], "type": d["bus"], "kind": d["kind"], "size_gb": d["size_gb"],
+        "temp_c": d["temp"], "warning_temp_c": d["temp_warn"], "critical_temp_c": d["temp_crit"],
+        "asleep": d["asleep"],
+        "health_left_pct": d["health_pct"], "status": d["status"], "issues": d["issues"],
+        "health_from": d["health_source"],
+        "power_on_hours": d["hours"], "written_tb": d["written_tb"], "read_tb": d["read_tb"], "spare_pct": d["spare_pct"],
+        "read_mb_s": mb("read_bps"), "write_mb_s": mb("write_bps"), "busy_pct": d["busy_pct"],
+        "space_used_gb": r(sp.map(|x| x.0), 1), "space_total_gb": r(sp.map(|x| x.1), 1),
+        "space_used_pct": r(sp.map(|(u, t)| u / t * 100.0), 1),
+        "partitions": d["vols"].as_array().into_iter().flatten().map(|v| json!({
+            "letter": v["letter"], "label": v["label"], "total_gb": v["total_gb"], "free_gb": v["free_gb"],
+        })).collect::<Vec<_>>(),
+    })
+}
+
+fn drives(s: &Value, args: &Value) -> Result<Value, String> {
+    let all = s["disks"].as_array().cloned().unwrap_or_default();
+    let note = "health_left_pct is 100 minus the wear the drive reports (NVMe health log, SATA SSD SMART wear value); hard drives report status and issues instead. Null means the drive does not report it (USB enclosures usually do not). Sleeping hard drives are not queried.";
+    match args["drive"].as_u64() {
+        Some(i) => all
+            .iter()
+            .find(|d| d["n"].as_u64() == Some(i))
+            .map(drive_view)
+            .ok_or_else(|| format!("no drive {i}; drives are {:?}", all.iter().filter_map(|d| d["n"].as_u64()).collect::<Vec<_>>())),
+        None => Ok(json!({"drives": all.iter().map(drive_view).collect::<Vec<_>>(), "note": note})),
+    }
 }
 
 fn cpu(s: &Value) -> Value {
@@ -472,6 +525,16 @@ fn metrics(s: &Value) -> Vec<(String, &'static str, Option<f64>)> {
     out.push(("mem.used_gb".into(), "GB", f(&m["used_gb"])));
     out.push(("mem.commit".into(), "%", pct(f(&m["commit_used_gb"]), f(&m["commit_total_gb"]))));
     out.push(("pagefile.used_gb".into(), "GB", f(&m["pagefile_used_gb"])));
+    for d in s["disks"].as_array().into_iter().flatten() {
+        let n = d["n"].as_u64().unwrap_or(0);
+        let p = |k: &str| format!("disk{n}.{k}");
+        out.push((p("temp"), "C", f(&d["temp"])));
+        out.push((p("health"), "%", f(&d["health_pct"])));
+        out.push((p("read"), "MB/s", f(&d["read_bps"]).map(|v| v / 1e6)));
+        out.push((p("write"), "MB/s", f(&d["write_bps"]).map(|v| v / 1e6)));
+        out.push((p("busy"), "%", f(&d["busy_pct"])));
+        out.push((p("used"), "%", space(d).map(|(u, t)| u / t * 100.0)));
+    }
     for (k, unit, field) in [("temps", "C", "v"), ("fans", "rpm", "rpm")] {
         for x in s["sensors"][k].as_array().into_iter().flatten() {
             if let Some(id) = x["id"].as_str() {
@@ -808,7 +871,7 @@ mod tests {
         let r = rpc(&f, "initialize", json!({"protocolVersion": "1999-01-01"}));
         assert_eq!(r["result"]["protocolVersion"], PROTOCOLS[0]);
         let r = rpc(&f, "tools/list", json!({}));
-        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 13);
+        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 14);
         assert!(handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}), &f).is_none());
         assert_eq!(rpc(&f, "nope", json!({}))["error"]["code"], -32601);
     }

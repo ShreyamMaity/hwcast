@@ -235,8 +235,8 @@ claude mcp add --scope user --transport http hwcast http://192.168.1.20:8340/mcp
 
 | Tool | Does |
 |---|---|
-| `get_summary` | CPU, every GPU, RAM and the busiest apps in one compact reading |
-| `get_cpu`, `get_gpus`, `get_memory`, `get_sensors`, `get_processes` | Detail for one area |
+| `get_summary` | CPU, every GPU, RAM, drives and the busiest apps in one compact reading |
+| `get_cpu`, `get_gpus`, `get_memory`, `get_drives`, `get_sensors`, `get_processes` | Detail for one area |
 | `get_gpu_processes` | Which processes hold each GPU's memory and keep it busy, with the model each one runs |
 | `check_gpu_free` | Watches the GPUs for a few seconds and says which one is free for a job that needs a given amount of VRAM, and who the biggest users of each card are |
 | `gpu_memory_change` | Watches for some seconds and reports which processes grew or shrank on each GPU, to see what a job costs |

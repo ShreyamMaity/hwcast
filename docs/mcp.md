@@ -65,11 +65,12 @@ Other clients: use their "HTTP" or "streamable HTTP" server type with the same U
 
 | Tool | Returns |
 |---|---|
-| `get_summary` | One compact reading of the whole PC: CPU temperature, load and power; every GPU's temperature, load, VRAM, power and fan; RAM; the busiest apps. Agents should start here |
+| `get_summary` | One compact reading of the whole PC: CPU temperature, load and power; every GPU's temperature, load, VRAM, power and fan; RAM; every drive's temperature, health left and space used; the busiest apps. Agents should start here |
 | `get_cpu` | CPU model, temperature (Tctl on AMD, package on Intel) and per CCD temperature on AMD, package power, total load and every logical processor's load |
 | `get_gpus` | Every GPU (NVIDIA, then AMD Radeon), or one with `index`: temperature, hotspot, memory temperature, core and memory controller load, VRAM used, free and total, power and limit, clock, fan % and RPM |
 | `get_gpu_processes` | Per GPU (or one with `index`), the `top` processes (default 8) by VRAM: memory on the card and in system RAM, load and engines, kind, loaded runtimes, and for a model process the model's name, how it was identified, quantization, layers, context and estimated weights and KV cache. Also what share of the card's memory the list accounts for. Explained in [gpu-processes.md](gpu-processes.md) |
 | `get_memory` | RAM, commit charge and page file |
+| `get_drives` | Every drive (or one with `drive`): model and type, temperature, health left, SMART status and issues, power-on hours, data written, read and write speed, how busy it is, and space per partition |
 | `get_sensors` | Motherboard temperatures, thermistor probes and fan speeds with their labels and ids |
 | `get_processes` | The six apps using the most CPU and the six using the most memory |
 | `get_snapshot` | The full raw snapshot, the same JSON mods receive ([docs/mods.md](mods.md)) |
@@ -94,9 +95,12 @@ Used by `sample` and `wait_for`. `list_metrics` shows exactly which ones a PC ha
 | `gpuN.power_w`, `gpuN.fan_rpm`, `gpuN.clock` | W, RPM, MHz |
 | `mem.used`, `mem.commit` | % |
 | `mem.used_gb`, `pagefile.used_gb` | GB |
+| `diskN.temp` | degrees C |
+| `diskN.health`, `diskN.busy`, `diskN.used` (space) | % |
+| `diskN.read`, `diskN.write` | MB/s |
 | `board.<id>` | degrees C or RPM, any motherboard sensor by its id from `get_sensors` |
 
-`N` is the GPU number as `nvidia-smi` counts them. The names match the [hwcast-gcb200](https://github.com/ShreyamMaity/hwcast-gcb200) mod where they overlap.
+`N` is the GPU number as `nvidia-smi` counts them, or for `diskN` the drive number from `get_drives`. The names match the [hwcast-gcb200](https://github.com/ShreyamMaity/hwcast-gcb200) mod where they overlap.
 
 ## Cost
 

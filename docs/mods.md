@@ -49,6 +49,14 @@ Every snapshot carries `"api": 1`. Fields may be added at any time without chang
 | `gpus[].procs[].model` | For a process holding a model: `name`, `confirmed`, `how` (the evidence), `kind`, `file_gb`, and for GGUF files `arch`, `quant`, `layers`, `gpu_layers`, `ctx`, plus the estimates `weights_gb`, `kv_gb`, `other_gb` when they fit. See [gpu-processes.md](gpu-processes.md) |
 | `gpus[].procs[].server` | Only with Live model stats on: what the model server reports (`via`, `busy`, `slots`, `waiting`, `tok_s`, `kv_pct`, `ctx`, `sleeping`, or `models[]` for Ollama) |
 | `gpus[].proc_kinds`, `procs_vram_gb`, `procs_shared_gb` | VRAM by kind of process, and the totals over all processes on the card |
+| `disks[]` | One entry per physical drive (virtual disks are left out) |
+| `disks[].n`, `model`, `bus`, `kind`, `size_gb` | Windows drive number (`\\.\PhysicalDriveN`), model, bus (`NVMe`, `SATA`, `USB`, ...), `nvme`, `ssd`, `hdd` or `disk`, size in GB |
+| `disks[].temp`, `temp_warn`, `temp_crit` | Temperature and the drive's own warning and critical limits, degrees C. Read every 10 seconds |
+| `disks[].health_pct`, `status`, `issues[]`, `health_source` | Percent of rated life left (NVMe and SATA SSDs, `null` for hard drives), `good`, `caution` or `bad`, plain-language problems, and where health came from (`nvme` or `smart`). Read once a minute |
+| `disks[].hours`, `written_tb`, `read_tb`, `spare_pct` | Power-on hours; data written and read and spare blocks (NVMe only) |
+| `disks[].asleep` | A hard drive that has spun down. It is not queried, so its other values are the last ones read |
+| `disks[].read_bps`, `write_bps`, `busy_pct` | Live read and write speed in bytes per second, and the share of time the drive was busy |
+| `disks[].vols[]` | Lettered partitions on the drive: `letter`, `label`, `total_gb`, `free_gb` |
 | `live.on` | Whether Live model stats is on |
 | `sensors.temps[]` | Board temperatures: `id`, `label`, `v` (degrees C or `null`), `probe` (thermistor header), `socket` (CPU socket sensor) |
 | `sensors.fans[]` | Board fans: `id`, `label`, `rpm` (or `null`) |

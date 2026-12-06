@@ -49,6 +49,17 @@
     "properties": {}
   },
   {
+    "name": "get_drives",
+    "title": "Drive detail",
+    "description": "Every physical drive (NVMe, SATA SSD, hard drive, USB): model, temperature, health left (percent of rated life remaining), SMART status and issues such as reallocated sectors, power-on hours, data written, live read and write speed, how busy it is, and space used per partition. Pass drive to get one.",
+    "properties": {
+      "drive": {
+        "type": "integer",
+        "description": "Drive number as hwcast lists it (the Windows PhysicalDrive number). Leave out for all drives."
+      }
+    }
+  },
+  {
     "name": "get_sensors",
     "title": "Motherboard sensors",
     "description": "Motherboard temperatures (including thermistor probes) and fan speeds with their labels and ids.",
