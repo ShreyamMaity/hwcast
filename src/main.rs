@@ -11,6 +11,7 @@
 mod adl;
 mod board;
 mod cpu;
+mod disk;
 mod gpu;
 mod gpuproc;
 mod live;
@@ -133,6 +134,7 @@ struct Sampler {
     procs: sys::Procs,
     gpus: gpu::Gpus,
     gproc: gpuproc::GpuProcs,
+    disks: disk::Disks,
     live: Arc<live::Live>,
     cpu_name: String,
     notes: Vec<String>,
@@ -185,6 +187,7 @@ impl Sampler {
             procs: sys::Procs::new(),
             gpus: gpu::Gpus::new(),
             gproc: gpuproc::GpuProcs::new(),
+            disks: disk::Disks::new(),
             live,
             cpu_name: cpu::cpu_id().2,
             notes,
@@ -197,6 +200,7 @@ impl Sampler {
     fn release(&mut self) {
         self.gpus.release();
         self.gproc.release();
+        self.disks.release();
         self.procs.release();
         self.self_cpu = None;
         sys::trim();
@@ -221,6 +225,7 @@ impl Sampler {
         let cpu_r = self.cpu.as_mut().map(|c| c.read(pci));
         let mem = sys::memory();
         let mut gpus = self.gpus.read();
+        let disks = self.disks.read();
         self.gproc.attach(&mut gpus, &self.procs.names, &self.live, self.tick % 2 == 1);
 
         let mut temps = Vec::new();
@@ -304,6 +309,7 @@ impl Sampler {
                 "pagefile_peak_gb": mem.pagefile_peak_gb,
             },
             "gpus": gpus,
+            "disks": disks,
             "live": {"on": self.live.is_on()},
             "sensors": {"temps": temps, "fans": fans},
             "procs": self.last_procs,

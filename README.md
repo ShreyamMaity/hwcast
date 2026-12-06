@@ -22,13 +22,14 @@ The same live data goes beyond the browser:
 
 **[Try the live demo](https://shreyammaity.github.io/hwcast/demo/)**: the real dashboard running on made-up data, right in your browser.
 
-![hwcast live dashboard at iPad mini size (demo data)](docs/demo.gif)
+![hwcast dashboard: CPU, GPUs, memory, board sensors, processes and drives (demo data)](docs/screenshot.png)
 
 ## Features
 
 - **One exe, one double-click**: installs itself as a Windows service that starts at boot. No installer framework, no runtime.
 - **Every GPU detected automatically**: each NVIDIA and AMD Radeon card gets its own panel and graph, NVIDIA cards numbered the same way as `nvidia-smi`.
 - **Who is using the GPU**: every process on each card with its VRAM, load and runtime, and for a local model its name, quantization and an estimate of weights and KV cache. See [GPU processes and models](#gpu-processes-and-models).
+- **Drive health**: temperature, health left, space used and live read and write speed for every NVMe drive, SATA SSD and hard drive, with a plain warning when one is wearing out or running hot. See [Drives](#drives).
 - **Real sensors**: CPU temperature and package power, motherboard temperatures, fans and your own thermistor probes, read directly through the signed PawnIO driver.
 - **Costs nothing when nobody is watching**: sensors are only read while a dashboard is open. 0% CPU and about 0.2 MB of RAM otherwise.
 - **Local network by default**: any device at home can open it, nothing is exposed to the internet. Works through Tailscale or any VPN for access from elsewhere.
@@ -116,7 +117,7 @@ The connection is encrypted by Tailscale end to end. Anyone you share your tailn
 | CPU while a dashboard is open | about 1.3% of one core |
 | Memory while a dashboard is open | about 23 MB (mostly the NVIDIA library) |
 | Network | about 1 KB per second per viewer |
-| Download | one exe, about 950 KB |
+| Download | one exe, about 1 MB |
 
 ## What it shows
 
@@ -126,6 +127,7 @@ The connection is encrypted by Tailscale end to end. Anyone you share your tailn
 - **Memory**: RAM used and free, page file in use and peak, commit charge, graph of both
 - **Board**: motherboard temperatures, fan speeds, and external thermistor probes as large tiles
 - **CPU processes** and **Memory processes**: the top apps of each, grouped the way Task Manager groups them
+- **Drives**: one row per drive with its temperature, health left, space used and live read and write speed. Open a row for a 5 minute graph, every partition, power-on time, data written and any warnings
 
 ## GPU processes and models
 
@@ -137,6 +139,25 @@ Task Manager says "15 GB used". hwcast says by what.
 - **Live model stats** (off by default): one switch on the dashboard lets hwcast ask llama-server or Ollama on the same PC for requests in progress, tokens per second and context fill. A banner shows while it is on.
 
 Measured numbers and estimates are labelled as such. The full explanation of every figure, and what cannot be known, is in [docs/gpu-processes.md](docs/gpu-processes.md).
+
+## Drives
+
+![The Drives panel with one drive opened (demo data)](docs/drives.png)
+
+Every physical drive gets a row: NVMe drives, SATA SSDs, hard drives and USB drives.
+
+- **Temperature**, coloured by what suits the kind of drive. Hard drives turn amber at 45°C, NVMe drives at 60°C.
+- **Health left**:
+  - NVMe drives report how much of their rated life is used, so health is 100% minus that. Spare blocks and media errors come from the same health log.
+  - SATA SSDs report a wear value, read from their SMART data.
+  - Hard drives have no wear percentage, so they show the SMART verdict (Good, Caution or Failing) and the counts that matter: reallocated, pending and unreadable sectors.
+- **Space**: used and total across the drive's partitions, and each partition on its own when you open the row.
+- **Live activity**: read and write speed and how busy the drive is, from the same counters Task Manager uses.
+- **Warnings** in plain words when a drive is wearing out, has bad sectors, is failing or is running hot. A dot next to the name shows there is one before you open the row.
+
+Health is read once a minute and temperature every 10 seconds, only while a dashboard is open. A hard drive that has spun down is never queried, so hwcast does not wake it.
+
+Limits: drives in USB enclosures usually do not pass their health through, so those show space and activity only. Data written is shown for NVMe drives only, because SATA drives count it in units that differ by brand.
 
 ## Requirements
 
@@ -151,6 +172,7 @@ Measured numbers and estimates are labelled as such. The full explanation of eve
 | CPU temperature and power | AMD Ryzen (Zen 1 to Zen 5); Intel Core with a package thermal sensor (Sandy Bridge and later, package temperature only) |
 | CPU load, RAM, page file, processes | Any |
 | GPU | NVIDIA, any number of cards (through NVML, ships with the driver); AMD Radeon RX 5000 and newer (through ADL, ships with the Radeon driver) |
+| Drives | NVMe drives (health log), SATA SSDs and hard drives (SMART), USB drives (space and activity only) |
 | Motherboard sensors | ITE Super I/O chips: IT8613E, IT8628E, IT8686E, IT8688E, IT8689E, IT8696E, IT87952E, IT8792E (most Gigabyte boards) |
 
 Board channels on Gigabyte AM5 boards (X870, X870E, B850 with IT8696E) get proper names. Other supported chips show numbered channels ("IT8686E temp 3") that you can rename in `config.json`. Unsupported parts are simply hidden on the dashboard.

@@ -136,6 +136,54 @@
     .gcols, .grow { grid-template-columns: minmax(0, 1fr) 40px 60px 66px; gap: 6px; }
   }
   .gpu-extra { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  #diskCard { margin-top: 12px; }
+  #disks { display: grid; gap: 8px; margin-top: 8px; }
+  .dcols, .drow { display: grid; grid-template-columns: 40px minmax(0, 1.6fr) 70px minmax(0, 1fr) minmax(0, 1.2fr) 12px; gap: 14px; align-items: center; }
+  .dcols { font-size: 11px; color: var(--dim); margin-top: 8px; padding: 0 13px; }
+  .dwrap { background: #171c22; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .dwrap.open { border-color: #303944; }
+  .drow { padding: 10px 12px; cursor: pointer; }
+  .drow:hover { background: #1b2128; }
+  .dicon { width: 40px; height: 40px; border-radius: 10px; display: grid; place-items: center; }
+  .dicon svg { width: 22px; height: 22px; }
+  .dname { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .dsub { font-size: 12px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 2px; }
+  .dio { font-size: 12px; color: var(--muted); margin-top: 3px; }
+  .dio b { color: var(--text); font-weight: 600; }
+  .dtemp { font-size: 26px; font-weight: 700; letter-spacing: -.5px; text-align: right; }
+  .dtemp small { font-size: 13px; color: var(--muted); font-weight: 600; }
+  .dtemp.quiet { font-size: 13px; font-weight: 500; letter-spacing: 0; color: var(--dim); }
+  .mini { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; gap: 8px; margin-bottom: 5px; }
+  .mini b { color: var(--text); font-weight: 600; }
+  .drow .bar { margin-top: 0; }
+  .car { color: var(--dim); font-size: 10px; text-align: center; }
+  .dflag { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); margin-left: 6px; vertical-align: 2px; }
+  .dflag.bad { background: var(--hot); }
+  .ddet { margin: 0 12px 12px; padding: 12px 14px; background: #12161b; border-radius: 10px; display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .ddet canvas { height: 64px; margin-top: 6px; }
+  .ddet .vols { display: grid; gap: 8px; align-content: start; }
+  .ddet .stats { margin-top: 0; }
+  .dalerts { grid-column: 1 / -1; display: grid; gap: 6px; }
+  .dalert { font-size: 12.5px; color: #ffd38a; background: #2b2210; border: 1px solid #5a4416; border-radius: 10px; padding: 7px 10px; }
+  .dalert.bad { color: #ffb4ae; background: #2e1513; border-color: #6a2a25; }
+  .bar > .dbar { background: #6fd3e6; }
+  @media (max-width: 760px) {
+    .dcols { display: none; }
+    .drow { grid-template-columns: 40px minmax(0, 1fr) auto 10px; gap: 10px 12px; }
+    .drow > .dh { grid-column: 1 / 3; }
+    .drow > .ds { grid-column: 3 / 5; min-width: 0; }
+    .drow > .dh, .drow > .ds { grid-row: 2; }
+    .drow .dname { white-space: normal; overflow: visible; overflow-wrap: anywhere; }
+    .drow .dname .tag { display: inline-block; white-space: nowrap; overflow-wrap: normal; }
+    .drow .dsub { white-space: normal; }
+    .ddet { grid-template-columns: minmax(0, 1fr); margin: 0 10px 10px; }
+  }
+  @media (max-width: 760px) {
+    .drow { grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1fr) auto 10px; }
+    .drow > .dmain { grid-column: 2 / 4; }
+    .drow > .dh { grid-column: 1 / 3; }
+    .drow > .ds { grid-column: 3 / 6; }
+  }
 </style>
 </head>
 <body>
@@ -211,6 +259,12 @@
 
   <div id="gpuProcSlot" style="display: contents"></div>
 </div>
+
+<section class="card" id="diskCard" hidden>
+  <h2><span>Drives</span><span id="diskSum"></span></h2>
+  <div class="dcols"><span></span><span>Drive</span><span style="text-align:right">Temp</span><span>Health left</span><span>Space used</span><span></span></div>
+  <div id="disks"></div>
+</section>
 
 <footer>
   <span id="self"></span>
@@ -410,6 +464,8 @@ document.addEventListener('click', (e) => {
   if (lv) return setLive(lv.dataset.live === '1');
   const all = t.closest('[data-all]');
   if (all) { showAll[all.dataset.all] = !showAll[all.dataset.all]; if (lastData) render(lastData); return; }
+  const dk = t.closest('[data-disk]');
+  if (dk) { openDisks[dk.dataset.disk] = !openDisks[dk.dataset.disk]; if (lastData) render(lastData); return; }
   const r = t.closest('.grow');
   if (r) { openRows[r.dataset.k] = !openRows[r.dataset.k]; if (lastData) render(lastData); }
 });
@@ -456,6 +512,118 @@ function rows(el, list, key, unit, color, max) {
   }).join('');
 }
 
+const diskHist = {};
+const openDisks = {};
+const DISK_KIND = { nvme: 'NVMe', ssd: 'SSD', hdd: 'HDD', disk: 'Disk' };
+// Warm / hot limits per kind: hard drives like it cooler than flash.
+const DISK_TEMP = { nvme: [60, 70], ssd: [55, 65], hdd: [45, 50], disk: [55, 65] };
+const rate = (b) => b == null ? '--' : b >= 1e9 ? `${fmt(b / 1e9, 1)} GB/s` : b >= 1e6 ? `${fmt(b / 1e6)} MB/s` : b >= 1e3 ? `${fmt(b / 1e3)} KB/s` : '0 MB/s';
+const size = (gb) => gb == null ? '--' : gb >= 1000 ? `${fmt(gb / 1000, 2)} TB` : `${fmt(gb)} GB`;
+const tb = (v) => v == null ? null : v >= 1 ? `${fmt(v, 1)} TB` : `${fmt(v * 1000)} GB`;
+function diskType(k) {
+  if (k.bus === 'NVMe') return 'NVMe';
+  if (k.bus === 'USB') return `USB ${DISK_KIND[k.kind] === 'Disk' ? 'drive' : DISK_KIND[k.kind]}`;
+  return `${k.bus === 'Disk' ? '' : k.bus + ' '}${DISK_KIND[k.kind]}`.trim();
+}
+const DISK_ICON = {
+  nvme: ['#6fd3e6', '<rect x="2" y="8" width="20" height="8" rx="1.5"/><path d="M5 11h2.5v2H5zM9 11h3v2H9zM13.5 11h3v2h-3z"/><path d="M19.5 8v8"/>'],
+  ssd: ['#c9a0ff', '<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 17h3"/><circle cx="16" cy="17" r="0.8" fill="currentColor"/>'],
+  hdd: ['#ffc067', '<rect x="4" y="2" width="16" height="20" rx="2"/><circle cx="12" cy="10" r="4.5"/><circle cx="12" cy="10" r="1" fill="currentColor"/><path d="M15.5 18l-3-5"/>'],
+  usb: ['#8a96a3', '<rect x="6" y="9" width="12" height="13" rx="2"/><path d="M9 9V3h6v6M10.5 5.5h.01M13.5 5.5h.01"/>'],
+  disk: ['#8a96a3', '<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6"/>'],
+};
+function diskIcon(k) {
+  const key = k.bus === 'USB' ? 'usb' : (DISK_ICON[k.kind] ? k.kind : 'disk');
+  const [c, body] = DISK_ICON[key];
+  return `<div class="dicon" style="background:${c}1f;color:${c}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg></div>`;
+}
+function diskAlerts(k) {
+  const a = [];
+  const [warm, hot] = DISK_TEMP[k.kind] || DISK_TEMP.disk;
+  if (k.status === 'bad') a.push(['bad', 'This drive reports a failure. Copy anything important off it now.']);
+  if (k.health_pct != null && k.health_pct <= 10) a.push(['bad', `Only ${fmt(k.health_pct)}% of its rated life is left. Plan to replace it and keep a backup.`]);
+  else if (k.health_pct != null && k.health_pct <= 30) a.push(['', `${fmt(100 - k.health_pct)}% of its rated life is used. Worth keeping a backup.`]);
+  for (const i of k.issues || []) a.push(['', i.charAt(0).toUpperCase() + i.slice(1) + '.']);
+  if (k.temp != null && k.temp >= hot) a.push(['', `Running hot at ${fmt(k.temp)}°C${k.kind === 'hdd' ? ' (hard drives like it under 45°C)' : ''}. Check the airflow around it.`]);
+  return a;
+}
+function healthCell(k) {
+  if (k.health_pct != null) {
+    const c = k.status === 'bad' || k.health_pct <= 10 ? 'hot' : k.status === 'caution' || k.health_pct <= 30 ? 'warn' : 'ok';
+    const col = { hot: 'var(--hot)', warn: 'var(--warn)', ok: 'var(--ok)' }[c];
+    return `<div class="mini"><span>Health</span><b class="num ${c}">${fmt(k.health_pct)}%</b></div><div class="bar"><div style="width:${k.health_pct}%;background:${col}"></div></div>`;
+  }
+  if (k.status) {
+    const word = { good: 'Good', caution: 'Caution', bad: 'Failing' }[k.status];
+    const c = k.status === 'good' ? 'ok' : k.status === 'bad' ? 'hot' : 'warn';
+    const first = (k.issues || [])[0];
+    return `<div class="mini"><span>SMART</span><b class="${c}">${word}</b></div><div class="dsub ${first ? c : ''}" style="margin:0">${first ? esc(first) : 'no warnings'}</div>`;
+  }
+  if (k.asleep) return `<div class="dsub" style="margin:0">Asleep, checked when it wakes</div>`;
+  const why = k.bus === 'USB' ? 'Not readable through USB' : k.health_source === null ? 'Not reported by this drive' : 'Not reported';
+  return `<div class="dsub" style="margin:0">${why}</div>`;
+}
+function renderDisks(list) {
+  $('diskCard').hidden = !list.length;
+  if (!list.length) return;
+  let used = 0, total = 0;
+  list.forEach(k => (k.vols || []).forEach(v => { total += v.total_gb; used += v.total_gb - v.free_gb; }));
+  $('diskSum').textContent = `${list.length} drive${list.length > 1 ? 's' : ''} · ${size(total - used)} free of ${size(total)}`;
+  for (const k of list) {
+    const h = diskHist[k.n] || (diskHist[k.n] = { r: [], w: [] });
+    h.r.push(k.read_bps || 0); h.w.push(k.write_bps || 0);
+    if (h.r.length > N) { h.r.shift(); h.w.shift(); }
+  }
+  $('disks').innerHTML = list.map(k => {
+    const [warm, hot] = DISK_TEMP[k.kind] || DISK_TEMP.disk;
+    const letters = (k.vols || []).map(v => v.letter + ':').join(' ');
+    const sub = [letters, k.hours != null ? `${fmt(k.hours).replace(/\B(?=(\d{3})+(?!\d))/g, ',')} h on` : null, tb(k.written_tb) ? `${tb(k.written_tb)} written` : null, size(k.size_gb)].filter(Boolean).join(' · ');
+    const temp = k.temp != null ? `<div class="dtemp num ${level(k.temp, warm, hot)}">${fmt(k.temp)}<small>°C</small></div>`
+      : `<div class="dtemp quiet">${k.asleep ? 'asleep' : '--'}</div>`;
+    const vu = (k.vols || []).reduce((a, v) => a + v.total_gb - v.free_gb, 0), vt = (k.vols || []).reduce((a, v) => a + v.total_gb, 0);
+    const vp = vt > 0 ? vu / vt * 100 : 0;
+    const space = vt > 0 ? `<div class="mini"><span class="num">${size(vu)} of ${size(vt)}</span><b class="num ${level(vp, 85, 95)}">${fmt(vp)}%</b></div><div class="bar"><div class="dbar" style="width:${vp}%"></div></div>`
+      : `<div class="dsub" style="margin:0">no partitions with a letter</div>`;
+    const alerts = diskAlerts(k);
+    const open = !!openDisks[k.n];
+    let det = '';
+    if (open) {
+      const vols = (k.vols || []).map(v => { const p = v.total_gb > 0 ? (v.total_gb - v.free_gb) / v.total_gb * 100 : 0;
+        return `<div><div class="mini"><span>${v.letter}: ${esc(v.label || 'Local disk')}</span><span class="num"><b>${size(v.total_gb - v.free_gb)}</b> of ${size(v.total_gb)}</span></div><div class="bar"><div class="dbar" style="width:${p}%"></div></div></div>`; }).join('');
+      const st = [
+        k.busy_pct != null ? `Busy <b class="num">${fmt(k.busy_pct)}%</b>` : null,
+        tb(k.written_tb) ? `Written <b class="num">${tb(k.written_tb)}</b>` : null,
+        tb(k.read_tb) ? `Read <b class="num">${tb(k.read_tb)}</b>` : null,
+        k.hours != null ? `Powered on <b class="num">${fmt(k.hours / 24)} days</b>` : null,
+        k.spare_pct != null ? `Spare <b class="num">${k.spare_pct}%</b>` : null,
+        k.temp_warn ? `Warns at <b class="num">${fmt(k.temp_warn)}°C</b>` : null,
+      ].filter(Boolean).map(x => `<span>${x}</span>`).join('');
+      det = `<div class="ddet">
+        <div><div class="legend" style="margin-top:0"><span><i style="background:#5aa9ff"></i>read ${rate(k.read_bps)}</span><span><i style="background:#f08ab4"></i>write ${rate(k.write_bps)}</span><span>5 min</span></div><canvas id="cDisk${k.n}"></canvas></div>
+        <div class="vols">${vols || '<div class="dsub">No partitions with a letter</div>'}<div class="stats">${st}</div></div>
+        ${alerts.length ? `<div class="dalerts">${alerts.map(([c, t]) => `<div class="dalert ${c}">${esc(t)}</div>`).join('')}</div>` : ''}
+      </div>`;
+    }
+    const flag = !open && alerts.length ? `<span class="dflag ${alerts.some(a => a[0] === 'bad') ? 'bad' : ''}" title="open for details"></span>` : '';
+    return `<div class="dwrap ${open ? 'open' : ''}"><div class="drow" data-disk="${k.n}">
+      ${diskIcon(k)}
+      <div class="dmain"><div class="dname">${esc(k.model || 'Drive ' + k.n)}<span class="tag" style="margin-left:6px">${esc(diskType(k))}</span>${flag}</div>
+        <div class="dsub">${esc(sub)}</div>
+        <div class="dio num">read <b>${rate(k.read_bps)}</b> · write <b>${rate(k.write_bps)}</b></div></div>
+      ${temp}
+      <div class="dh">${healthCell(k)}</div>
+      <div class="ds">${space}</div>
+      <span class="car">${open ? '▾' : '▸'}</span>
+    </div>${det}</div>`;
+  }).join('');
+  for (const k of list) {
+    if (!openDisks[k.n]) continue;
+    const h = diskHist[k.n];
+    const max = Math.max(1e6, ...h.r, ...h.w) * 1.1;
+    draw('cDisk' + k.n, [{ data: h.r, min: 0, max, color: '#5aa9ff', fill: true }, { data: h.w, min: 0, max, color: '#f08ab4', width: 1.4 }]);
+  }
+}
+
 function render(d) {
   last = Date.now(); lastData = d;
   // Follow the PC's setting, except in the moment right after a click here.
@@ -487,6 +655,7 @@ function render(d) {
   ]);
 
   renderGpus(d.gpus || []);
+  renderDisks(d.disks || []);
 
   const m = d.mem; const pct = m.used_gb / m.total_gb * 100;
   $('ramUsed').innerHTML = `${fmt(m.used_gb, 1)}<small>GB</small>`;
@@ -554,6 +723,7 @@ const DEMO = /[?&]demo\b/.test(location.search) || location.pathname.includes('/
 let demoLive = false;
 
 function demoFeed() {
+  openDisks[2] = true;   // show one drive opened, with its warning
   const rnd = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
   const r1 = (v) => Math.round(v * 10) / 10;
@@ -639,6 +809,18 @@ function demoFeed() {
           { name: 'editor', n: 3, gb: 1.1 }, { name: 'chat', n: 5, gb: 0.6 }, { name: 'music', n: 2, gb: 0.3 },
         ],
       },
+      disks: [
+        { n: 0, model: 'NVMe drive 2TB', bus: 'NVMe', kind: 'nvme', size_gb: 2000.4, temp: Math.round(44 + 14 * job), temp_warn: 82, asleep: false,
+          health_pct: 96, status: 'good', issues: [], hours: 3120, written_tb: 41.2, read_tb: 58.9, spare_pct: 100,
+          read_bps: 2e8 + 1.6e9 * job * job, write_bps: 4e7 + 3.8e8 * job, busy_pct: r1(8 + 60 * job),
+          vols: [{ letter: 'C', label: 'Windows', total_gb: 476, free_gb: 64 }, { letter: 'E', label: 'Data', total_gb: 1524, free_gb: 610 }] },
+        { n: 1, model: 'SATA SSD 1TB', bus: 'SATA', kind: 'ssd', size_gb: 1000.2, temp: 41, asleep: false,
+          health_pct: 23, status: 'good', issues: [], hours: 18400, read_bps: 0, write_bps: rnd(0, 1.5e7), busy_pct: r1(rnd(0, 3)),
+          vols: [{ letter: 'D', label: 'Games', total_gb: 931, free_gb: 321 }] },
+        { n: 2, model: 'Hard drive 4TB', bus: 'SATA', kind: 'hdd', size_gb: 4000.8, temp: 52, asleep: false,
+          health_pct: null, status: 'caution', issues: ['8 reallocated sectors'], hours: 22900, read_bps: 1.4e8 + rnd(-8e6, 8e6), write_bps: 0, busy_pct: r1(rnd(60, 80)),
+          vols: [{ letter: 'F', label: 'Recordings', total_gb: 3640, free_gb: 2160 }] },
+      ],
       self: { rss_mb: 23.4, cpu_pct: 0.08, sample_ms: 1.8 },
     };
   }
