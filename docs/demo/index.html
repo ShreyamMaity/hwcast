@@ -577,7 +577,7 @@ function renderDisks(list) {
   $('disks').innerHTML = list.map(k => {
     const [warm, hot] = DISK_TEMP[k.kind] || DISK_TEMP.disk;
     const letters = (k.vols || []).map(v => v.letter + ':').join(' ');
-    const sub = [letters, k.hours != null ? `${fmt(k.hours).replace(/\B(?=(\d{3})+(?!\d))/g, ',')} h on` : null, tb(k.written_tb) ? `${tb(k.written_tb)} written` : null, size(k.size_gb)].filter(Boolean).join(' · ');
+    const sub = [letters, k.size_gb ? `${size(k.size_gb)} drive` : null, k.hours != null ? `${fmt(k.hours).replace(/\B(?=(\d{3})+(?!\d))/g, ',')} h on` : null, tb(k.written_tb) ? `${tb(k.written_tb)} written` : null].filter(Boolean).join(' · ');
     const temp = k.temp != null ? `<div class="dtemp num ${level(k.temp, warm, hot)}">${fmt(k.temp)}<small>°C</small></div>`
       : `<div class="dtemp quiet">${k.asleep ? 'asleep' : '--'}</div>`;
     const vu = (k.vols || []).reduce((a, v) => a + v.total_gb - v.free_gb, 0), vt = (k.vols || []).reduce((a, v) => a + v.total_gb, 0);
