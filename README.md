@@ -30,6 +30,7 @@ The same live data goes beyond the browser:
 - **Every GPU detected automatically**: each NVIDIA and AMD Radeon card gets its own panel and graph, NVIDIA cards numbered the same way as `nvidia-smi`.
 - **Who is using the GPU**: every process on each card with its VRAM, load and runtime, and for a local model its name, quantization and an estimate of weights and KV cache. See [GPU processes and models](#gpu-processes-and-models).
 - **Drive health**: temperature, health left, space used and live read and write speed for every NVMe drive, SATA SSD and hard drive, with a plain warning when one is wearing out or running hot. See [Drives](#drives).
+- **Network speed**: live upload and download for each Ethernet and Wi-Fi adapter with a 5 minute graph, the Wi-Fi signal, and a warning when an upload that was running stops. See [Network](#network).
 - **Real sensors**: CPU temperature and package power, motherboard temperatures, fans and your own thermistor probes, read directly through the signed PawnIO driver.
 - **Costs nothing when nobody is watching**: sensors are only read while a dashboard is open. 0% CPU and about 0.2 MB of RAM otherwise.
 - **Local network by default**: any device at home can open it, nothing is exposed to the internet. Works through Tailscale or any VPN for access from elsewhere.
@@ -139,6 +140,17 @@ Task Manager says "15 GB used". hwcast says by what.
 - **Live model stats** (off by default): one switch on the dashboard lets hwcast ask llama-server or Ollama on the same PC for requests in progress, tokens per second and context fill. A banner shows while it is on.
 
 Measured numbers and estimates are labelled as such. The full explanation of every figure, and what cannot be known, is in [docs/gpu-processes.md](docs/gpu-processes.md).
+
+## Network
+
+One row per connected Ethernet, Wi-Fi or mobile adapter, with upload and download speed in both Mbps (what internet plans use) and MB/s (what file copies show), a 5 minute graph, the link speed, and data sent and received since it connected. Wi-Fi rows add the network name, signal and Wi-Fi standard.
+
+![The Network panel with an Ethernet and a Wi-Fi adapter (demo data)](docs/network.png)
+
+- **Physical adapters only.** VPNs (Tailscale, WireGuard and others), Hyper-V switches and WSL carry traffic that also goes through a real adapter, so they are left out to avoid counting it twice.
+- **Stalled uploads.** When total upload has been under 1 Mbps for a minute after being above it, the card says so. The same figure is `up_quiet_s` in `/api/now`, and agents can wait on `net.up` with `wait_for`.
+
+Speeds come from the same counters Task Manager uses, read once a second while a dashboard is open.
 
 ## Drives
 

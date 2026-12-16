@@ -57,6 +57,13 @@ Every snapshot carries `"api": 1`. Fields may be added at any time without chang
 | `disks[].asleep` | A hard drive that has spun down. It is not queried, so its other values are the last ones read |
 | `disks[].read_bps`, `write_bps`, `busy_pct` | Live read and write speed in bytes per second, and the share of time the drive was busy |
 | `disks[].vols[]` | Lettered partitions on the drive: `letter`, `label`, `total_gb`, `free_gb` |
+| `net.down_mbps`, `up_mbps` | Total download and upload speed over the physical adapters, megabits per second. `null` on the very first reading |
+| `net.up_quiet_s`, `down_quiet_s` | Seconds since total upload (or download) was last above 1 Mbps; `null` until it has been seen above that. Useful to spot an upload that has stalled |
+| `net.adapters[]` | Physical network adapters (Ethernet, Wi-Fi, mobile broadband). Virtual ones such as VPNs, Hyper-V switches and WSL are left out because their traffic also passes through a physical adapter |
+| `net.adapters[].n`, `name`, `desc`, `kind`, `up` | Windows interface index, adapter name as in Network Connections, device description, `ethernet`, `wifi` or `mobile`, and whether it is connected |
+| `net.adapters[].down_mbps`, `up_mbps`, `link_down_mbps`, `link_up_mbps` | Live speed and the negotiated link speed, megabits per second |
+| `net.adapters[].recv_gb`, `sent_gb`, `errors` | Data received and sent since the adapter came up, and errors plus dropped packets |
+| `net.adapters[].wifi` | Wi-Fi only, while connected: `ssid`, `signal_pct`, `standard` (`Wi-Fi 7`, `Wi-Fi 6`, ...), `rate_down_mbps`, `rate_up_mbps`. Read every 5 seconds |
 | `live.on` | Whether Live model stats is on |
 | `sensors.temps[]` | Board temperatures: `id`, `label`, `v` (degrees C or `null`), `probe` (thermistor header), `socket` (CPU socket sensor) |
 | `sensors.fans[]` | Board fans: `id`, `label`, `rpm` (or `null`) |

@@ -136,6 +136,27 @@
     .gcols, .grow { grid-template-columns: minmax(0, 1fr) 40px 60px 66px; gap: 6px; }
   }
   .gpu-extra { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  #netCard { margin-top: 12px; }
+  #nets { display: grid; gap: 8px; margin-top: 8px; }
+  .nrow { display: grid; grid-template-columns: 40px minmax(0, 1.3fr) 112px 112px minmax(0, 1.4fr); gap: 14px; align-items: center; background: #171c22; border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+  .nrate { text-align: right; }
+  .nrate .v { font-size: 22px; font-weight: 700; letter-spacing: -.4px; }
+  .nrate .v small { font-size: 12px; color: var(--muted); font-weight: 600; margin-left: 2px; }
+  .nrate .k { font-size: 11px; color: var(--dim); white-space: nowrap; }
+  .nrate .k b { color: var(--muted); font-weight: 600; }
+  .nrow canvas { height: 46px; }
+  .nquiet { font-size: 12.5px; color: #ffd38a; background: #2b2210; border: 1px solid #5a4416; border-radius: 10px; padding: 7px 10px; margin-top: 8px; }
+  @media (max-width: 760px) {
+    #netCard h2 { flex-wrap: wrap; row-gap: 2px; }
+    #netSum { white-space: normal; overflow: visible; }
+    .nrow { grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1fr); gap: 8px 12px; }
+    .nrow > .dmain { grid-column: 2 / 4; }
+    .nrow > .nrate { text-align: left; grid-row: 2; }
+    .nrow > .nup { grid-column: 2; }
+    .nrow > .ndown { grid-column: 3; }
+    .nrow canvas { grid-column: 1 / -1; }
+    .nrow .dsub { white-space: normal; }
+  }
   #diskCard { margin-top: 12px; }
   #disks { display: grid; gap: 8px; margin-top: 8px; }
   .dcols, .drow { display: grid; grid-template-columns: 40px minmax(0, 1.6fr) 70px minmax(0, 1fr) minmax(0, 1.2fr) 12px; gap: 14px; align-items: center; }
@@ -259,6 +280,12 @@
 
   <div id="gpuProcSlot" style="display: contents"></div>
 </div>
+
+<section class="card" id="netCard" hidden>
+  <h2><span>Network</span><span id="netSum"></span></h2>
+  <div id="netQuiet" class="nquiet" hidden></div>
+  <div id="nets"></div>
+</section>
 
 <section class="card" id="diskCard" hidden>
   <h2><span>Drives</span><span id="diskSum"></span></h2>
@@ -624,6 +651,61 @@ function renderDisks(list) {
   }
 }
 
+const netHist = {};
+// Megabits per second, readable at any size.
+const mbps = (v) => v == null ? ['--', 'Mbps'] : v >= 1000 ? [fmt(v / 1000, v >= 10000 ? 1 : 2), 'Gbps'] : v >= 100 ? [fmt(v), 'Mbps'] : v >= 10 ? [fmt(v, 1), 'Mbps'] : v >= 1 ? [fmt(v, 2), 'Mbps'] : v >= 0.001 ? [fmt(v * 1000), 'Kbps'] : ['0', 'Mbps'];
+// The same speed in megabytes per second (8 bits to a byte), the unit file copies show.
+const mBps = (v) => { if (v == null) return '--'; const b = v / 8; return b >= 1000 ? `${fmt(b / 1000, 2)} GB/s` : b >= 100 ? `${fmt(b)} MB/s` : b >= 10 ? `${fmt(b, 1)} MB/s` : b >= 1 ? `${fmt(b, 2)} MB/s` : b >= 0.001 ? `${fmt(b * 1000)} KB/s` : '0 MB/s'; };
+const mbpsText = (v) => `${mbps(v).join(' ')} (${mBps(v)})`;
+const linkText = (v) => v == null ? null : v >= 1000 ? `${fmt(v / 1000, v % 1000 ? 1 : 0)} Gbit/s link` : `${fmt(v)} Mbit/s link`;
+const NET_ICON = {
+  ethernet: ['#7fd99a', '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 17v3M16 17v3M7 9h2v3M11 9h2v3M15 9h2v3"/>'],
+  wifi: ['#5aa9ff', '<path d="M2.5 9a14 14 0 0 1 19 0M5.5 12.3a9.5 9.5 0 0 1 13 0M8.6 15.5a5 5 0 0 1 6.8 0"/><circle cx="12" cy="19" r="1" fill="currentColor"/>'],
+  mobile: ['#c9a0ff', '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>'],
+};
+const NET_KIND = { ethernet: 'Ethernet', wifi: 'Wi-Fi', mobile: 'Mobile' };
+function ago(sec) {
+  if (sec < 90) return `${sec} seconds`;
+  if (sec < 5400) return `${Math.round(sec / 60)} minutes`;
+  return `${fmt(sec / 3600, 1)} hours`;
+}
+function renderNet(n) {
+  const list = (n && n.adapters || []).filter(a => a.up);
+  $('netCard').hidden = !list.length;
+  if (!list.length) return;
+  $('netSum').textContent = `down ${mbpsText(n.down_mbps)} · up ${mbpsText(n.up_mbps)}`;
+  // An upload that was running and has stopped: the case to notice overnight.
+  const q = n.up_quiet_s;
+  $('netQuiet').hidden = !(q != null && q >= 60);
+  if (q != null && q >= 60) $('netQuiet').textContent = `Upload stopped: nothing over 1 Mbps (0.13 MB/s) going out for ${ago(q)}.`;
+  for (const a of list) {
+    const h = netHist[a.n] || (netHist[a.n] = { d: [], u: [] });
+    h.d.push(a.down_mbps || 0); h.u.push(a.up_mbps || 0);
+    if (h.d.length > N) { h.d.shift(); h.u.shift(); }
+  }
+  $('nets').innerHTML = list.map(a => {
+    const [c, body] = NET_ICON[a.kind] || NET_ICON.ethernet;
+    const w = a.wifi;
+    const sub = w ? [w.ssid ? `${w.ssid}` : null, `signal ${w.signal_pct}%`, w.standard || null, w.rate_down_mbps ? `${fmt(w.rate_down_mbps)} Mbit/s link` : null]
+                  : [linkText(a.link_down_mbps)];
+    sub.push(`${size(a.sent_gb)} sent, ${size(a.recv_gb)} received`);
+    const rate = (v, k, col, cls) => { const [x, u] = mbps(v); return `<div class="nrate ${cls}"><div class="v num" style="color:${col}">${x}<small>${u}</small></div><div class="k"><b>${mBps(v)}</b> ${k}</div></div>`; };
+    return `<div class="nrow">
+      <div class="dicon" style="background:${c}1f;color:${c}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg></div>
+      <div class="dmain"><div class="dname">${esc(a.name)}<span class="tag" style="margin-left:6px">${NET_KIND[a.kind] || 'Network'}</span></div>
+        <div class="dsub" title="${esc(a.desc)}">${esc(sub.filter(Boolean).join(' · '))}</div></div>
+      ${rate(a.up_mbps, 'upload', '#f08ab4', 'nup')}
+      ${rate(a.down_mbps, 'download', '#5aa9ff', 'ndown')}
+      <canvas id="cNet${a.n}"></canvas>
+    </div>`;
+  }).join('');
+  for (const a of list) {
+    const h = netHist[a.n];
+    const max = Math.max(1, ...h.d, ...h.u) * 1.1;
+    draw('cNet' + a.n, [{ data: h.d, min: 0, max, color: '#5aa9ff', fill: true }, { data: h.u, min: 0, max, color: '#f08ab4', width: 1.4 }]);
+  }
+}
+
 function render(d) {
   last = Date.now(); lastData = d;
   // Follow the PC's setting, except in the moment right after a click here.
@@ -656,6 +738,7 @@ function render(d) {
 
   renderGpus(d.gpus || []);
   renderDisks(d.disks || []);
+  renderNet(d.net);
 
   const m = d.mem; const pct = m.used_gb / m.total_gb * 100;
   $('ramUsed').innerHTML = `${fmt(m.used_gb, 1)}<small>GB</small>`;
@@ -821,11 +904,22 @@ function demoFeed() {
           health_pct: null, status: 'caution', issues: ['8 reallocated sectors'], hours: 22900, read_bps: 1.4e8 + rnd(-8e6, 8e6), write_bps: 0, busy_pct: r1(rnd(60, 80)),
           vols: [{ letter: 'F', label: 'Recordings', total_gb: 3640, free_gb: 2160 }] },
       ],
+      net: {
+        down_mbps: 0, up_mbps: 0, up_quiet_s: 2, down_quiet_s: 4,
+        adapters: [
+          { n: 7, name: 'Ethernet', desc: 'Ethernet adapter', kind: 'ethernet', up: true, down_mbps: r1(12 + 180 * job * job + rnd(0, 8)), up_mbps: r1(760 + 120 * Math.sin(t / 9) + rnd(-40, 40)),
+            link_down_mbps: 2500, link_up_mbps: 2500, recv_gb: 412.6, sent_gb: 1893.2, errors: 0, wifi: null },
+          { n: 12, name: 'Wi-Fi', desc: 'Wi-Fi adapter', kind: 'wifi', up: true, down_mbps: r1(rnd(0.2, 3) + 40 * (Math.sin(t / 17) > 0.6 ? 1 : 0)), up_mbps: r1(rnd(0.05, 0.6)),
+            link_down_mbps: 2882, link_up_mbps: 2882, recv_gb: 18.3, sent_gb: 2.1, errors: 0,
+            wifi: { ssid: 'Home', signal_pct: 92, standard: 'Wi-Fi 7', rate_down_mbps: 2882, rate_up_mbps: 2401 } },
+        ],
+      },
       self: { rss_mb: 23.4, cpu_pct: 0.08, sample_ms: 1.8 },
     };
   }
-  const show = () => { render(sample()); $('notes').textContent = 'Live demo with made-up data'; tick(); };
-  for (let i = 0; i < N - 1; i++) render(sample());   // start with full graphs
+  const withTotals = (d) => { d.net.down_mbps = d.net.adapters.reduce((a, x) => a + x.down_mbps, 0); d.net.up_mbps = d.net.adapters.reduce((a, x) => a + x.up_mbps, 0); return d; };
+  const show = () => { render(withTotals(sample())); $('notes').textContent = 'Live demo with made-up data'; tick(); };
+  for (let i = 0; i < N - 1; i++) render(withTotals(sample()));   // start with full graphs
   show();
   setInterval(show, 1000);
 }

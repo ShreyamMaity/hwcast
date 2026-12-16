@@ -12,7 +12,7 @@ use std::time::Instant;
 const PROTOCOLS: [&str; 4] = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 
 const INSTRUCTIONS: &str = "Read-only live hardware telemetry from a Windows PC running hwcast: CPU, NVIDIA and AMD Radeon GPUs, memory, \
-motherboard sensors and top processes. Start with get_summary. Before putting work on a GPU, call check_gpu_free. \
+drives, network speed, motherboard sensors and top processes. Start with get_summary. Before putting work on a GPU, call check_gpu_free. \
 Use sample for averages over a few seconds instead of a single reading, and wait_for to wait until a job finishes \
 or a part cools down. Metric names for sample and wait_for come from list_metrics.";
 
@@ -108,6 +108,7 @@ fn call(name: &str, args: &Value, src: &dyn Source) -> Value {
                 "get_gpu_processes" => gpu_processes(&s, args),
                 "get_memory" => Ok(memory(&s)),
                 "get_drives" => drives(&s, args),
+                "get_network" => Ok(network(&s)),
                 "get_sensors" => Ok(sensors(&s)),
                 "get_processes" => Ok(processes(&s)),
                 "get_snapshot" => Ok(s),
@@ -352,6 +353,11 @@ fn summary(s: &Value) -> Value {
             "temp_c": r(f(&d["temp"]), 0), "health_left_pct": r(f(&d["health_pct"]), 0), "status": d["status"],
             "space_used_pct": r(space(d).map(|(u, t)| u / t * 100.0), 0),
         })).collect::<Vec<_>>(),
+        "network": json!({
+            "down_mbps": s["net"]["down_mbps"], "up_mbps": s["net"]["up_mbps"],
+            "upload_quiet_s": s["net"]["up_quiet_s"],
+            "adapters": s["net"]["adapters"].as_array().into_iter().flatten().filter(|a| a["up"] == true).map(|a| a["name"].clone()).collect::<Vec<_>>(),
+        }),
         "top_cpu": top("cpu", "pct"),
         "top_memory": top("mem", "gb"),
     })
@@ -402,6 +408,23 @@ fn drives(s: &Value, args: &Value) -> Result<Value, String> {
             .ok_or_else(|| format!("no drive {i}; drives are {:?}", all.iter().filter_map(|d| d["n"].as_u64()).collect::<Vec<_>>())),
         None => Ok(json!({"drives": all.iter().map(drive_view).collect::<Vec<_>>(), "note": note})),
     }
+}
+
+fn network(s: &Value) -> Value {
+    let n = &s["net"];
+    let adapters: Vec<Value> = n["adapters"].as_array().into_iter().flatten().map(|a| json!({
+        "adapter": a["n"], "name": a["name"], "description": a["desc"], "kind": a["kind"], "connected": a["up"],
+        "down_mbps": a["down_mbps"], "up_mbps": a["up_mbps"],
+        "link_down_mbps": a["link_down_mbps"], "link_up_mbps": a["link_up_mbps"],
+        "received_gb": a["recv_gb"], "sent_gb": a["sent_gb"], "errors": a["errors"],
+        "wifi": a["wifi"],
+    })).collect();
+    json!({
+        "down_mbps": n["down_mbps"], "up_mbps": n["up_mbps"],
+        "upload_quiet_s": n["up_quiet_s"], "download_quiet_s": n["down_quiet_s"],
+        "adapters": adapters,
+        "note": "Speeds are megabits per second over the last second, physical adapters only (VPN and virtual adapters would count the same traffic twice). upload_quiet_s is how long total upload has been under 1 Mbps; it is null until an upload has been seen since hwcast started watching. Sent and received totals count from when the adapter came up. To catch a stalled upload use wait_for with net.up below a small value.",
+    })
 }
 
 fn cpu(s: &Value) -> Value {
@@ -535,6 +558,17 @@ fn metrics(s: &Value) -> Vec<(String, &'static str, Option<f64>)> {
         out.push((p("busy"), "%", f(&d["busy_pct"])));
         out.push((p("used"), "%", space(d).map(|(u, t)| u / t * 100.0)));
     }
+    let n = &s["net"];
+    out.push(("net.down".into(), "Mbps", f(&n["down_mbps"])));
+    out.push(("net.up".into(), "Mbps", f(&n["up_mbps"])));
+    for a in n["adapters"].as_array().into_iter().flatten().filter(|a| a["up"] == true) {
+        let i = a["n"].as_u64().unwrap_or(0);
+        out.push((format!("net{i}.down"), "Mbps", f(&a["down_mbps"])));
+        out.push((format!("net{i}.up"), "Mbps", f(&a["up_mbps"])));
+        if let Some(sig) = f(&a["wifi"]["signal_pct"]) {
+            out.push((format!("net{i}.signal"), "%", Some(sig)));
+        }
+    }
     for (k, unit, field) in [("temps", "C", "v"), ("fans", "rpm", "rpm")] {
         for x in s["sensors"][k].as_array().into_iter().flatten() {
             if let Some(id) = x["id"].as_str() {
@@ -556,6 +590,10 @@ fn list_metrics(s: &Value) -> Value {
         .flatten()
         .chain(s["sensors"]["fans"].as_array().into_iter().flatten())
         .filter_map(|x| Some((format!("board.{}", x["id"].as_str()?), x["label"].clone())))
+        .chain(s["net"]["adapters"].as_array().into_iter().flatten().flat_map(|a| {
+            let i = a["n"].as_u64().unwrap_or(0);
+            ["down", "up", "signal"].map(|k| (format!("net{i}.{k}"), a["name"].clone()))
+        }))
         .collect();
     let list: Vec<Value> = metrics(s)
         .into_iter()
@@ -871,7 +909,7 @@ mod tests {
         let r = rpc(&f, "initialize", json!({"protocolVersion": "1999-01-01"}));
         assert_eq!(r["result"]["protocolVersion"], PROTOCOLS[0]);
         let r = rpc(&f, "tools/list", json!({}));
-        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 14);
+        assert_eq!(r["result"]["tools"].as_array().unwrap().len(), 15);
         assert!(handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"}), &f).is_none());
         assert_eq!(rpc(&f, "nope", json!({}))["error"]["code"], -32601);
     }

@@ -60,6 +60,12 @@
     }
   },
   {
+    "name": "get_network",
+    "title": "Network detail",
+    "description": "Live upload and download speed in Mbps, total and per physical adapter (Ethernet, Wi-Fi, mobile), link speed, data sent and received, errors, Wi-Fi network name, signal and standard, and how long the upload has been quiet. Use it to check whether a big upload or download is still moving.",
+    "properties": {}
+  },
+  {
     "name": "get_sensors",
     "title": "Motherboard sensors",
     "description": "Motherboard temperatures (including thermistor probes) and fan speeds with their labels and ids.",
