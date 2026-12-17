@@ -150,8 +150,9 @@ impl Wlan {
         }
     }
 
-    /// Connection details for every Wi-Fi adapter that is connected.
-    fn read(&self) -> Vec<(GUID, Wifi)> {
+    /// Connection details for every Wi-Fi adapter that is connected, or the Windows
+    /// error code when it refuses (5 = access denied: Location is off).
+    fn read(&self) -> Vec<(GUID, Result<Wifi, u32>)> {
         let mut out = Vec::new();
         unsafe {
             let mut list: *mut WLAN_INTERFACE_INFO_LIST = std::ptr::null_mut();
@@ -165,7 +166,12 @@ impl Wlan {
                 let mut data: *mut core::ffi::c_void = std::ptr::null_mut();
                 let mut vt = 0i32;
                 // 7 = wlan_intf_opcode_current_connection
-                if (self.query)(self.h, &it.InterfaceGuid, 7, std::ptr::null(), &mut size, &mut data, &mut vt) != 0 || data.is_null() {
+                let err = (self.query)(self.h, &it.InterfaceGuid, 7, std::ptr::null(), &mut size, &mut data, &mut vt);
+                if err != 0 || data.is_null() {
+                    // Not connected (5023) is not worth reporting; a refusal is.
+                    if err == ERROR_ACCESS_DENIED {
+                        out.push((it.InterfaceGuid, Err(err)));
+                    }
                     continue;
                 }
                 if size as usize >= std::mem::size_of::<WLAN_CONNECTION_ATTRIBUTES>() {
@@ -174,13 +180,13 @@ impl Wlan {
                     let len = (a.dot11Ssid.uSSIDLength as usize).min(32);
                     out.push((
                         it.InterfaceGuid,
-                        Wifi {
+                        Ok(Wifi {
                             ssid: String::from_utf8_lossy(&a.dot11Ssid.ucSSID[..len]).into_owned(),
                             signal: a.wlanSignalQuality,
                             rx_mbps: a.ulRxRate as f64 / 1000.0,
                             tx_mbps: a.ulTxRate as f64 / 1000.0,
                             standard: phy_name(a.dot11PhyType),
-                        },
+                        }),
                     ));
                 }
                 (self.free)(data);
@@ -196,6 +202,12 @@ impl Drop for Wlan {
         unsafe { (self.close)(self.h, std::ptr::null()) };
     }
 }
+
+/// Windows 11 24H2 and later refuse Wi-Fi connection details with this code when
+/// Location is off, because the network name counts as location data.
+const ERROR_ACCESS_DENIED: u32 = 5;
+/// How long to wait before trying to open the WLAN API again after it failed.
+const WLAN_RETRY: f64 = 60.0;
 
 fn phy_name(p: i32) -> &'static str {
     match p {
@@ -227,8 +239,8 @@ struct Prev {
 pub struct Net {
     prev: HashMap<u32, Prev>,
     wlan: Option<Wlan>,
-    wlan_tried: bool,
-    wifi: Vec<(GUID, Wifi)>,
+    wlan_tried_at: Option<Instant>,
+    wifi: Vec<(GUID, Result<Wifi, u32>)>,
     wifi_at: Option<Instant>,
     /// When the total upload was last above ACTIVE_MBPS, and since when it has been below.
     up_active_at: Option<Instant>,
@@ -237,13 +249,13 @@ pub struct Net {
 
 impl Net {
     pub fn new() -> Self {
-        Net { prev: HashMap::new(), wlan: None, wlan_tried: false, wifi: Vec::new(), wifi_at: None, up_active_at: None, down_active_at: None }
+        Net { prev: HashMap::new(), wlan: None, wlan_tried_at: None, wifi: Vec::new(), wifi_at: None, up_active_at: None, down_active_at: None }
     }
 
     /// Drop the WLAN handle when nobody is watching; speeds restart from the next read.
     pub fn release(&mut self) {
         self.wlan = None;
-        self.wlan_tried = false;
+        self.wlan_tried_at = None;
         self.wifi.clear();
         self.wifi_at = None;
         self.prev.clear();
@@ -260,8 +272,10 @@ impl Net {
 
         let has_wifi = rows.iter().any(|r| r.kind == "wifi" && r.up);
         if has_wifi && self.wifi_at.map_or(true, |t| now.duration_since(t).as_secs_f64() >= WIFI_EVERY) {
-            if !self.wlan_tried {
-                self.wlan_tried = true;
+            // Open the WLAN API on first use, and try again a minute after a failure
+            // (for example when the WLAN service was still starting).
+            if self.wlan.is_none() && self.wlan_tried_at.map_or(true, |t| now.duration_since(t).as_secs_f64() >= WLAN_RETRY) {
+                self.wlan_tried_at = Some(now);
                 self.wlan = Wlan::open();
             }
             self.wifi = self.wlan.as_ref().map(|w| w.read()).unwrap_or_default();
@@ -286,7 +300,13 @@ impl Net {
                 tot_tx += u;
                 any_rate = true;
             }
-            let wifi = (r.kind == "wifi").then(|| self.wifi.iter().find(|(g, _)| same_guid(g, &r.guid)).map(|(_, w)| w.clone())).flatten();
+            let found = (r.kind == "wifi").then(|| self.wifi.iter().find(|(g, _)| same_guid(g, &r.guid)).map(|(_, w)| w.clone())).flatten();
+            let wifi = found.clone().and_then(|w| w.ok());
+            // Why the Wi-Fi details are missing, when Windows said so.
+            let wifi_hidden = match found {
+                Some(Err(ERROR_ACCESS_DENIED)) => Some("location"),
+                _ => None,
+            };
             let link = |v: u64| (r.up && v > 0 && v != u64::MAX).then(|| v as f64 / 1e6);
             adapters.push(json!({
                 "n": r.index,
@@ -305,6 +325,7 @@ impl Net {
                     "ssid": w.ssid, "signal_pct": w.signal, "standard": w.standard,
                     "rate_down_mbps": r1(w.rx_mbps), "rate_up_mbps": r1(w.tx_mbps),
                 })),
+                "wifi_hidden": wifi_hidden,
             }));
         }
         self.prev.retain(|k, _| seen.contains(k));

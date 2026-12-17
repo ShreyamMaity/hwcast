@@ -143,7 +143,7 @@ Measured numbers and estimates are labelled as such. The full explanation of eve
 
 ## Network
 
-One row per connected Ethernet, Wi-Fi or mobile adapter, with upload and download speed in both Mbps (what internet plans use) and MB/s (what file copies show), a 5 minute graph, the link speed, and data sent and received since it connected. Wi-Fi rows add the network name, signal and Wi-Fi standard.
+One row per connected Ethernet, Wi-Fi or mobile adapter, with upload and download speed in both Mbps (what internet plans use) and MB/s (what file copies show), a 5 minute graph, the link speed, and data sent and received since it connected. Wi-Fi rows add the network name, signal and Wi-Fi standard. Windows 11 24H2 and later only share those while Location is on (Settings, Privacy & security, Location); with it off, the row says so and still shows speeds.
 
 ![The Network panel with an Ethernet and a Wi-Fi adapter (demo data)](docs/network.png)
 

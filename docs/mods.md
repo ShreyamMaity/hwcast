@@ -64,6 +64,7 @@ Every snapshot carries `"api": 1`. Fields may be added at any time without chang
 | `net.adapters[].down_mbps`, `up_mbps`, `link_down_mbps`, `link_up_mbps` | Live speed and the negotiated link speed, megabits per second |
 | `net.adapters[].recv_gb`, `sent_gb`, `errors` | Data received and sent since the adapter came up, and errors plus dropped packets |
 | `net.adapters[].wifi` | Wi-Fi only, while connected: `ssid`, `signal_pct`, `standard` (`Wi-Fi 7`, `Wi-Fi 6`, ...), `rate_down_mbps`, `rate_up_mbps`. Read every 5 seconds |
+| `net.adapters[].wifi_hidden` | `"location"` when Windows refuses the Wi-Fi details because Location is off (Windows 11 24H2 and later treat the network name as location data), otherwise `null`. `wifi` is then `null`; the speeds and link rate still work |
 | `live.on` | Whether Live model stats is on |
 | `sensors.temps[]` | Board temperatures: `id`, `label`, `v` (degrees C or `null`), `probe` (thermistor header), `socket` (CPU socket sensor) |
 | `sensors.fans[]` | Board fans: `id`, `label`, `rpm` (or `null`) |
